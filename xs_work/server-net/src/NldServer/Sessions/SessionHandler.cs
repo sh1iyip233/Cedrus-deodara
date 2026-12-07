@@ -194,10 +194,20 @@ public sealed class SessionHandler(ServerRuntime runtime)
                         StateAccess.Run(()=>
                         {
                             var d=ctx.State.Data;
-                            d.Map("props")[PlayerState.Key(Consts.P_LASTLOGIN)]=runtime.Clock.UnixSeconds;
-                            d.Map("props")[PlayerState.Key(Consts.PROP_LOGIN_TYPE)]=(long)auth.Account!.LoginType;
-                            if(peerIp.Length>0) d.Map("sprops")[PlayerState.Key(Consts.PROP_IP)]=peerIp;
-                            if(auth.Account.Mail.Length>0) d.Map("sprops")[PlayerState.Key(Consts.PROP_MAIL)]=auth.Account.Mail;
+                            var props=d.Map("props");
+                            var sprops=d.Map("sprops");
+                            props[PlayerState.Key(Consts.PROP_LASTLOGIN)]=runtime.Clock.UnixSeconds;
+                            props[PlayerState.Key(Consts.PROP_LOGIN_TYPE)]=(long)auth.Account!.LoginType;
+                            if(peerIp.Length>0) sprops[PlayerState.Key(Consts.PROP_IP)]=peerIp;
+                            if(auth.Account.Mail.Length>0) sprops[PlayerState.Key(Consts.PROP_MAIL)]=auth.Account.Mail;
+                            if(o.TutorialReward!=0)
+                            {
+                                var defaultNick=$"nld{ctx.ActorId}";
+                                var curNick=J.Str(sprops.Get(PlayerState.Key(Consts.PROP_NICKNAME)));
+                                var setNickKey=PlayerState.Key(Consts.PROP_SET_NICK_TIME);
+                                if((curNick.Length==0||curNick==defaultNick)&&props.Int(setNickKey)>0)
+                                    props[setNickKey]=0L;
+                            }
                             if(o.Save!=0) ctx.State.SaveUnderLock();
                         });
 
@@ -458,11 +468,37 @@ public sealed class SessionHandler(ServerRuntime runtime)
                         break;
                     }
                     case 59:
+                    {
                         guideStep=(long)N(1,25); guideSub=(long)N(2);
-                        var next=o.Guide>0?o.Guide:guideSub==GuideSentinel?GuideSentinel:guideSub+1;
-                        if(o.Save!=0) ctx.State.Mutate(d=>{d.Map("logic")[PlayerState.Key(guideStep)]=next;if(guideStep==25)d["guide"]=next;},true);
+                        long next;
+                        if(o.TutorialReward==0)
+                        {
+                            next=o.Guide>0?o.Guide:guideSub==GuideSentinel?GuideSentinel:guideSub+1;
+                            if(o.Save!=0) ctx.State.Mutate(d=>{d.Map("logic")[PlayerState.Key(guideStep)]=next;if(guideStep==25)d["guide"]=next;},true);
+                        }
+                        else if(o.Save!=0)
+                        {
+                            next=StateAccess.Run(()=>
+                            {
+                                var d=ctx.State.Data;
+                                var logic=d.Map("logic");
+                                var key=PlayerState.Key(guideStep);
+                                var resolved=guideStep==25&&o.Guide>0
+                                    ?(long)o.Guide
+                                    :(guideStep==11?(logic.Int(key)|guideSub):guideSub);
+                                logic[key]=resolved;
+                                if(guideStep==25) d["guide"]=resolved;
+                                ctx.State.SaveUnderLock();
+                                return resolved;
+                            });
+                        }
+                        else
+                        {
+                            next=guideStep==25&&o.Guide>0?(long)o.Guide:guideSub;
+                        }
                         log.Write($"  [guide] report step={guideStep} sub={guideSub} -> mid=15 val={next} (saved logic[{guideStep}]={next})");
                         await writer.SendAsync(15,GuideReply(guideStep,next)); break;
+                    }
                     case 19:
                     {
                         var enterReq=Messages.ParseEnterLevel(body);
@@ -828,11 +864,33 @@ public sealed class SessionHandler(ServerRuntime runtime)
                         }
                         await runtime.Settler.SweepAsync(writer,lid,sweepCount,ctx); break;
                     case 140:
-                        var avatar=FirstVarint(body); log.Write($"  [avatar] set avatar id={avatar} mode={o.AvatarMode}");
-                        if(o.Save!=0&&avatar!=0) { ctx.State.Mutate(d=>d.Map("props")["13"]=avatar,true); log.Write($"  [save] avatar={avatar}"); }
-                        if(o.AvatarMode is "op" or "op+base") { await writer.SendAsync(10,Wire.Vi(1,140)); await Pause(150); }
-                        if(o.AvatarMode=="op+base") { await writer.SendAsync(11,[0x12,1,13,0x1a,1,checked((byte)avatar)]); await Pause(150); }
-                        if(o.AvatarMode=="echo")await writer.SendAsync(140,Wire.Vi(1,avatar)); break;
+                    {
+                        var avatar=(long)N(1); log.Write($"  [avatar] set avatar id={avatar} mode={o.AvatarMode}");
+                        if(o.TutorialReward==0)
+                        {
+                            if(o.Save!=0&&avatar!=0) { ctx.State.Mutate(d=>d.Map("props")["13"]=avatar,true); log.Write($"  [save] avatar={avatar}"); }
+                            if(o.AvatarMode is "op" or "op+base") { await writer.SendAsync(10,Wire.Vi(1,140)); await Pause(150); }
+                            if(o.AvatarMode=="op+base") { await writer.SendAsync(11,[0x12,1,13,0x1a,1,checked((byte)avatar)]); await Pause(150); }
+                            if(o.AvatarMode=="echo")await writer.SendAsync(140,Wire.Vi(1,(ulong)avatar));
+                            break;
+                        }
+                        if(avatar is not (Consts.AVATAR_LONG_HAIR or Consts.AVATAR_SHORT_HAIR))
+                        {
+                            log.Write($"  [avatar] rejected invalid avatar id={avatar}");
+                            await writer.SendAsync(10,Messages.BuildMid10(140,1));
+                            break;
+                        }
+                        if(o.Save!=0) { ctx.State.Mutate(d=>d.Map("props")[PlayerState.Key(Consts.PROP_AVATAR)]=avatar,true); log.Write($"  [save] avatar={avatar}"); }
+                        if(o.AvatarMode=="echo")
+                        {
+                            await writer.SendAsync(140,Wire.Vi(1,(ulong)avatar));
+                            break;
+                        }
+                        var avatarDelta=Messages.BuildMid11(new OrderedMap{ [PlayerState.Key(Consts.PROP_AVATAR)]=avatar },new OrderedMap(),isAll:0);
+                        await writer.SendAsync(11,avatarDelta);
+                        await writer.SendAsync(10,Messages.BuildMid10(140));
+                        break;
+                    }
                     case 14:
                         var upReq=Messages.ParseUpgradeCharacter(body);
                         if(upReq.UpgradeType==Consts.UT_NONE)
@@ -905,16 +963,53 @@ public sealed class SessionHandler(ServerRuntime runtime)
                         break;
                     }
                     case 17:
-                        var nickname="";
-                        if(body.Length>0&&body[0]==10) { var (length,offset)=Wire.ReadVarint(body,1); if(length is not null)nickname=Utf8.DecodeIgnore(body[offset..Math.Min(body.Length,checked(offset+(int)length.Value))]); }
-                        log.Write($"  [name] Clt_G_SetNickname nick='{nickname}' sceneType={N(2)}");
-                        if(o.Save!=0&&nickname.Length>0) { ctx.State.Mutate(d=>d.Map("sprops")["2"]=nickname,true); log.Write($"  [save] updated sprops[2]='{nickname}'"); }
-                        await writer.SendAsync(10,[8,17]); await Pause(50);
-                        var actor=o.Save!=0?ctx.State.Snapshot():new OrderedMap{["props"]=new OrderedMap(),["sprops"]=new OrderedMap{["2"]=nickname}};
-                        var actorBody=Messages.BuildMid11(actor.Map("props"),actor.Map("sprops"),o.Save!=0?1:0); await writer.SendAsync(11,actorBody);
-                        log.Write($"  [name] sent mid=10 and mid=11 len={actorBody.Length}");
-                        if(o.Save!=0&&nickname.Length>0) await SendTaskDeltaAsync(ctx,writer,log,(d,t)=>t.OnNicknameChanged(d));
+                    {
+                        var nickname=""; var sceneType=0L;
+                        foreach(var f in Wire.Walk(body))
+                        {
+                            if(f.Number==1&&f.Type==2) nickname=Utf8.DecodeIgnore(f.Bytes);
+                            else if(f.Number==2&&f.Type==0) sceneType=(long)f.NumberValue;
+                        }
+                        log.Write($"  [name] Clt_G_SetNickname nick='{nickname}' sceneType={sceneType}");
+                        if(o.TutorialReward==0)
+                        {
+                            if(o.Save!=0&&nickname.Length>0) { ctx.State.Mutate(d=>d.Map("sprops")["2"]=nickname,true); log.Write($"  [save] updated sprops[2]='{nickname}'"); }
+                            await writer.SendAsync(10,[8,17]); await Pause(50);
+                            var actor=o.Save!=0?ctx.State.Snapshot():new OrderedMap{["props"]=new OrderedMap(),["sprops"]=new OrderedMap{["2"]=nickname}};
+                            var actorBody=Messages.BuildMid11(actor.Map("props"),actor.Map("sprops"),o.Save!=0?1:0); await writer.SendAsync(11,actorBody);
+                            log.Write($"  [name] sent mid=10 and mid=11 len={actorBody.Length}");
+                            if(o.Save!=0&&nickname.Length>0) await SendTaskDeltaAsync(ctx,writer,log,(d,t)=>t.OnNicknameChanged(d));
+                            break;
+                        }
+                        var nickInvalid=string.IsNullOrWhiteSpace(nickname)||nickname.Length>32||nickname.Any(ch=>ch<0x20||ch==0x7F);
+                        if(nickInvalid)
+                        {
+                            log.Write($"  [name] rejected invalid nick='{nickname}'");
+                            await writer.SendAsync(10,Messages.BuildMid10(17,Consts.OP_TXT_INVALID));
+                            break;
+                        }
+                        var deltaProps=new OrderedMap();
+                        var deltaSprops=new OrderedMap{ [PlayerState.Key(Consts.PROP_NICKNAME)]=nickname };
+                        if(sceneType==Consts.SET_NICK_LOBBY)
+                            deltaProps[PlayerState.Key(Consts.PROP_SET_NICK_TIME)]=runtime.Clock.UnixSeconds;
+                        if(o.Save!=0)
+                        {
+                            ctx.State.Mutate(d=>
+                            {
+                                d.Map("sprops")[PlayerState.Key(Consts.PROP_NICKNAME)]=nickname;
+                                if(sceneType==Consts.SET_NICK_LOBBY)
+                                    d.Map("props")[PlayerState.Key(Consts.PROP_SET_NICK_TIME)]=runtime.Clock.UnixSeconds;
+                            },true);
+                            runtime.Accounts.UpdateNicknameIfPresent(ctx.ActorId,nickname);
+                            log.Write($"  [save] updated sprops[2]='{nickname}' sceneType={sceneType}");
+                        }
+                        var nickBody=Messages.BuildMid11(deltaProps,deltaSprops,isAll:0);
+                        await writer.SendAsync(11,nickBody);
+                        if(o.Save!=0) await SendTaskDeltaAsync(ctx,writer,log,(d,t)=>t.OnNicknameChanged(d));
+                        await writer.SendAsync(10,Messages.BuildMid10(17));
+                        log.Write($"  [name] sent mid=11 len={nickBody.Length} and mid=10");
                         break;
+                    }
                     case 24:
                         log.Write($"  [star-reward] Clt_G_GroupReward group={N(1)} star={N(2)} body={hex}");
                         await runtime.Settler.ClaimStarRewardAsync(writer,24,N(1),N(2),ctx); break;

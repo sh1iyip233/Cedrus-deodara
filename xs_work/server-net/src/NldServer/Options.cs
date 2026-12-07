@@ -13,7 +13,7 @@ public sealed class Options
     public int Variant { get; private set; } = 3;
     public int Node0 { get; private set; } = 300001;
     public bool NoPatch18 { get; private set; }
-    public string AvatarMode { get; private set; } = "op";
+    public string AvatarMode { get; private set; } = "op+base";
     public string ExitMode { get; private set; } = "op,level";
     public string BattleMids { get; private set; } = "";
     // 为兼容既有脚本保留，当前不影响行为。
@@ -61,7 +61,7 @@ public sealed class Options
         new("--variant", "INT", "3", "进关应答链变体 0/1/2/3", (o, v) => o.Variant = Integer(v)),
         new("--node0", "INT", "300001", "初始剧情节点", (o, v) => o.Node0 = Integer(v)),
         new("--no-patch18", "", "false", "关闭登录帧改写", (o, _) => o.NoPatch18 = true),
-        new("--avatar-mode", "TEXT", "op", "形象应答模式：op / op+base / echo", (o, v) => o.AvatarMode = v),
+        new("--avatar-mode", "TEXT", "op+base", "形象应答模式：op / op+base / echo", (o, v) => o.AvatarMode = v),
         new("--exit-mode", "TEXT", "op,level", "结算应答模式，可含 echo", (o, v) => o.ExitMode = v),
         new("--battle-mids", "TEXT", "空字符串", "结算消息区间，如 120-220", (o, v) => o.BattleMids = v),
         new("--battle-result", "INT", "1", "为兼容既有脚本保留，当前不影响行为", (o, v) => o.BattleResult = Integer(v)),

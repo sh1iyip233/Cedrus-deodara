@@ -171,7 +171,7 @@ echo.
 echo [正在启动本地服务端...]
 echo.
 
-"%EXE%" --port 32011 --hold Infinity --variant 3 --node0 300001 --avatar-mode op --exit-mode op,level --battle-mids 120-220 --save 1 --mail-mode 1 --raffle-mode 1 --data-dir "%DATA_DIR%" --capture-dir "%ASSETS_DIR%" --log "%LOG_FILE%"
+"%EXE%" --port 32011 --hold Infinity --variant 3 --node0 300001 --avatar-mode op+base --exit-mode op,level --battle-mids 120-220 --save 1 --mail-mode 1 --raffle-mode 1 --data-dir "%DATA_DIR%" --capture-dir "%ASSETS_DIR%" --log "%LOG_FILE%"
 set "RC=%ERRORLEVEL%"
 
 echo.

@@ -88,7 +88,7 @@ internal static class LoginReconnectHotUpdateTests
     {
         var state = PlayerState.Defaults();
         state["seeded"] = 1L;
-        state.Map("props")["5"] = createdAt;
+        state.Map("props")["4"] = createdAt;
         state.Map("props")["8"] = (long)level;
         state.Map("items")["1"] = new List<object?> { 50000L, 0L };
         state.Map("items")["2"] = new List<object?> { 5000L, Consts.DEFAULT_ITEM_EXPIRY };
@@ -126,7 +126,7 @@ internal static class LoginReconnectHotUpdateTests
         var sprops = new Dictionary<long, string>();
         foreach (var (k, v) in m11.Map("sprops"))
             if (long.TryParse(k, out var id)) sprops[id] = J.Str(v);
-        return (props.Int("1"), sprops.GetValueOrDefault(0, ""), props.Int("6"), sprops);
+        return (props.Int("1"), sprops.GetValueOrDefault(0, ""), props.Int("5"), sprops);
     }
 
     private static (string KeyStr, uint ServerId) ParseMid36(byte[] body)

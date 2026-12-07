@@ -146,6 +146,7 @@ internal static class StageAndBattleTests
     {
         var state = PlayerState.Defaults();
         state["seeded"] = 1L;
+        state.Map("props")["4"] = 1793967095L;
         state.Map("props")["8"] = (long)commanderLevel;
         state.Map("items")["4"] = new List<object?> { stamina, Consts.DEFAULT_ITEM_EXPIRY };
         foreach (var (id, stars) in passedLevels)

@@ -32,6 +32,7 @@ internal static class PlayerProfileAndEnergyTests
             ("Energy 240s natural recovery, remainder, cap stop, heartbeat push & legacy migration", NaturalEnergyRecoveryFlow),
             ("Profile mid=191/192 cloud storage & mid=175 CheckItem red-dot lifecycle", CloudStorageAndCheckItemFlow),
             ("Profile/Energy oracle isolation preserves untouched/no-save login bytes", OracleIsolationFlow),
+            ("Prologue dialogue mid=140/17/59 sync order, SetNickTime heal, and guide bitmask", PrologueDialogueAndGuideFlow),
         ];
     }
 
@@ -385,6 +386,144 @@ internal static class PlayerProfileAndEnergyTests
             Require(!stateAfter.ContainsKey("clientStorage") && !stateAfter.ContainsKey("checkedItems"),
                 "oracle state must not lazily materialize profile/check keys");
             Require(patched.All(f => ReplayFrames.Mid(f) != 192), "oracle login must not emit mid=192 when no storage exists");
+        }
+        finally { CleanupArea(dir); }
+    }
+
+    private static void PrologueDialogueAndGuideFlow()
+    {
+        var state = ActiveSeededState();
+        state.Map("props")["13"] = 0L; // 未选形象
+        state.Map("props")["6"] = 1796655114L; // 模拟旧 bug 污染的 SetNickTime
+        state.Map("sprops")["2"] = "nld17179171"; // 默认未取名
+        state.Map("logic")["25"] = 2L;
+        state.Map("logic")["11"] = 0L;
+        var dir = CreateArea("prologue-dialogue", state);
+        try
+        {
+            var clock = new MutableClock(DateTimeOffset.Parse("2026-12-07T22:55:00+08:00"));
+            // 显式传入旧参数 --avatar-mode op，验证正常玩法下仍先发 mid=11 再发 mid=10
+            var opts = Options.Parse(
+            [
+                "--data-dir", dir,
+                "--capture-dir", captureDir,
+                "--rng-seed", "20261111",
+                "--save", "1",
+                "--avatar-mode", "op",
+                "--tutorial-reward", "1",
+                "--tutorial-team", "1",
+                "--sweep-settle", "1",
+                "--battle-mids", ""
+            ]);
+            var runtime = new ServerRuntime(opts, clock, new Log(null, clock, TextWriter.Null));
+
+            // 1) 登录 Patch 自动修复被误写的 SetNickTime(props[6]) -> 0
+            var loginFrames = runtime.Patcher.Patch(runtime.Replay.State, runtime.Options.Node0);
+            var loginMid11 = loginFrames.First(f => ReplayFrames.Mid(f) == 11)[2..];
+            var parsedLogin11 = Messages.ParseMid11(loginMid11);
+            Require(parsedLogin11.Map("props").Int("6") == 0L,
+                $"default nld nickname must heal corrupted props[6] SetNickTime to 0, got {parsedLogin11.Map("props").Int("6")}");
+
+            // 2) 会话验证：mid=140 合法/非法、mid=59(step=25 & step=11)、mid=17(NewGuide & Lobby & 非法)
+            var up = new Rc4(Rc4.Ksa([1, 0, 0, 0, 0, 0, 0, 0]));
+            var nickGuideBody = Wire.Cat(Wire.Vi(2, (ulong)Consts.SET_NICK_NEW_GUIDE), Wire.Ld(1, NldServer.Net.Utf8.Encode("雪松指挥官")));
+            var nickLobbyBody = Wire.Cat(Wire.Ld(1, NldServer.Net.Utf8.Encode("正式指挥官")), Wire.Vi(2, (ulong)Consts.SET_NICK_LOBBY));
+            var nickBadBody = Wire.Ld(1, NldServer.Net.Utf8.Encode("   "));
+            var reqBytes = Wire.Cat(
+                EncodeClientFrame(1, [0x08, 0x01], new Rc4(runtime.InitialSbox)),
+                // mid=140 非法值 0 / 99
+                EncodeClientFrame(140, Wire.Vi(1, 0UL), up),
+                EncodeClientFrame(140, Wire.Vi(1, 99UL), up),
+                // mid=140 合法值 1 (LongHair) -> 2 (ShortHair)
+                EncodeClientFrame(140, Wire.Vi(1, 1UL), up),
+                EncodeClientFrame(140, Wire.Vi(1, 2UL), up),
+                // mid=59 step=25 原样回传 (2, 3, 12, 999)
+                EncodeClientFrame(59, Wire.Cat(Wire.Vi(1, 25UL), Wire.Vi(2, 2UL)), up),
+                EncodeClientFrame(59, Wire.Cat(Wire.Vi(1, 25UL), Wire.Vi(2, 3UL)), up),
+                EncodeClientFrame(59, Wire.Cat(Wire.Vi(1, 25UL), Wire.Vi(2, 12UL)), up),
+                EncodeClientFrame(59, Wire.Cat(Wire.Vi(1, 25UL), Wire.Vi(2, 999UL)), up),
+                // mid=59 step=11 位掩码合并 (1 | 4 -> 5, | 16 -> 21, | 4469 -> 4469)
+                EncodeClientFrame(59, Wire.Cat(Wire.Vi(1, 11UL), Wire.Vi(2, 1UL)), up),
+                EncodeClientFrame(59, Wire.Cat(Wire.Vi(1, 11UL), Wire.Vi(2, 4UL)), up),
+                EncodeClientFrame(59, Wire.Cat(Wire.Vi(1, 11UL), Wire.Vi(2, 16UL)), up),
+                EncodeClientFrame(59, Wire.Cat(Wire.Vi(1, 11UL), Wire.Vi(2, 4469UL)), up),
+                // mid=17 空昵称拒绝、NewGuide(0) 乱序字段、Lobby(1) 写 SetNickTime
+                EncodeClientFrame(17, nickBadBody, up),
+                EncodeClientFrame(17, nickGuideBody, up),
+                EncodeClientFrame(17, nickLobbyBody, up)
+            );
+            using var stream = new DuplexStream(reqBytes);
+            new SessionHandler(runtime).RunAsync(stream, "127.0.0.1:prologue").GetAwaiter().GetResult();
+
+            var frames = ReadServerFrames(stream.Output);
+
+            // 检查 mid=140：前两次拒绝(rc=1)，后两次每次都是先 mid=11(isAll=0, prop[13]=1/2) 再 mid=10(140, 0)
+            var idxOp140 = frames.Select((f, idx) => (f, idx))
+                .Where(x => x.f.Mid == 10 && Messages.Number(Messages.ParsePairs(x.f.Body), 1) == 140)
+                .ToArray();
+            Require(idxOp140.Length == 4, $"expected 4 mid=140 OpResults, got {idxOp140.Length}");
+            Require(Messages.Number(Messages.ParsePairs(idxOp140[0].f.Body), 2) == 1, "avatar=0 must fail");
+            Require(Messages.Number(Messages.ParsePairs(idxOp140[1].f.Body), 2) == 1, "avatar=99 must fail");
+            Require(Messages.Number(Messages.ParsePairs(idxOp140[2].f.Body), 2) == 0, "avatar=1 must succeed");
+            Require(Messages.Number(Messages.ParsePairs(idxOp140[3].f.Body), 2) == 0, "avatar=2 must succeed");
+
+            var prev1 = frames[idxOp140[2].idx - 1];
+            Require(prev1.Mid == 11, $"avatar=1 must emit mid=11 immediately before mid=10, got mid={prev1.Mid}");
+            var p1 = Messages.ParseMid11(prev1.Body);
+            Require(p1.Int("isAll", 1) == 0 && p1.Map("props").Int("13") == 1L,
+                $"avatar=1 mid=11 delta expected isAll=0 prop[13]=1, got {PyJson.Dumps(p1)}");
+
+            var prev2 = frames[idxOp140[3].idx - 1];
+            Require(prev2.Mid == 11, $"avatar=2 must emit mid=11 immediately before mid=10, got mid={prev2.Mid}");
+            var p2 = Messages.ParseMid11(prev2.Body);
+            Require(p2.Int("isAll", 1) == 0 && p2.Map("props").Int("13") == 2L,
+                $"avatar=2 mid=11 delta expected isAll=0 prop[13]=2, got {PyJson.Dumps(p2)}");
+
+            // 检查 mid=59：step=25 序列 [2,3,12,999]，step=11 序列 [1,5,21,4469]
+            var logic25 = new List<long>();
+            var logic11 = new List<long>();
+            foreach (var f in frames.Where(f => f.Mid == 15))
+            {
+                var lmap = Messages.ParseMid15(f.Body).Map("logic");
+                if (lmap.ContainsKey("25")) logic25.Add(lmap.Int("25"));
+                if (lmap.ContainsKey("11")) logic11.Add(lmap.Int("11"));
+            }
+            Require(logic25.SequenceEqual([2L, 3L, 12L, 999L]),
+                $"mid=59 step=25 expected [2,3,12,999], got [{string.Join(",", logic25)}]");
+            Require(logic11.SequenceEqual([1L, 5L, 21L, 4469L]),
+                $"mid=59 step=11 expected [1,5,21,4469], got [{string.Join(",", logic11)}]");
+
+            // 检查 mid=17：第一次空白拒绝(rc=2)，第二次 NewGuide 先 mid=11(无 props[6]) 再 mid=10，第三次 Lobby 先 mid=11(含 props[6]) 再 mid=10
+            var idxOp17 = frames.Select((f, idx) => (f, idx))
+                .Where(x => x.f.Mid == 10 && Messages.Number(Messages.ParsePairs(x.f.Body), 1) == 17)
+                .ToArray();
+            Require(idxOp17.Length == 3, $"expected 3 mid=17 OpResults, got {idxOp17.Length}");
+            Require((int)Messages.Number(Messages.ParsePairs(idxOp17[0].f.Body), 2) == Consts.OP_TXT_INVALID, "blank nick must return OP_TXT_INVALID");
+            Require(Messages.Number(Messages.ParsePairs(idxOp17[1].f.Body), 2) == 0, "guide nick must succeed");
+            Require(Messages.Number(Messages.ParsePairs(idxOp17[2].f.Body), 2) == 0, "lobby nick must succeed");
+
+            var guideSlice = frames[(idxOp17[0].idx + 1)..idxOp17[1].idx];
+            var guideM11 = guideSlice.FirstOrDefault(f => f.Mid == 11);
+            Require(guideM11.Mid == 11, "guide mid=17 must emit mid=11 before mid=10");
+            var gm11 = Messages.ParseMid11(guideM11.Body);
+            Require(J.Str(gm11.Map("sprops").Get("2")) == "雪松指挥官" && !gm11.Map("props").ContainsKey("6"),
+                $"guide mid=17 mid=11 must set sprops[2] without props[6], got {PyJson.Dumps(gm11)}");
+
+            var lobbySlice = frames[(idxOp17[1].idx + 1)..idxOp17[2].idx];
+            var lobbyM11 = lobbySlice.FirstOrDefault(f => f.Mid == 11);
+            Require(lobbyM11.Mid == 11, "lobby mid=17 must emit mid=11 before mid=10");
+            var lm11 = Messages.ParseMid11(lobbyM11.Body);
+            var expectedNickTime = clock.UtcNow.ToUnixTimeSeconds();
+            Require(J.Str(lm11.Map("sprops").Get("2")) == "正式指挥官" && lm11.Map("props").Int("6") == expectedNickTime,
+                $"lobby mid=17 mid=11 must set sprops[2] and props[6]={expectedNickTime}, got {PyJson.Dumps(lm11)}");
+
+            // 检查落盘持久化
+            var reloaded = PlayerState.Load(dir).Snapshot();
+            Require(reloaded.Map("props").Int("13") == 2L, $"persisted avatar expected 2, got {reloaded.Map("props").Int("13")}");
+            Require(J.Str(reloaded.Map("sprops").Get("2")) == "正式指挥官", "persisted nickname mismatch");
+            Require(reloaded.Map("props").Int("6") == expectedNickTime, "persisted SetNickTime mismatch");
+            Require(reloaded.Map("logic").Int("25") == 999L && reloaded.Map("logic").Int("11") == 4469L,
+                "persisted guide logic[25]/logic[11] mismatch");
         }
         finally { CleanupArea(dir); }
     }

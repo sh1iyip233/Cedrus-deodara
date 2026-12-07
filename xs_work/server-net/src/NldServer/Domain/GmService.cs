@@ -203,9 +203,9 @@ public sealed class GmService(ServerRuntime runtime)
             ["online"] = runtime.Sessions.FindOnlineByActor(runtime.PrimaryActorId) is not null,
             ["banned"] = primaryBanned,
             ["mail"] = J.Str(primarySprops.Get("17")),
-            ["lastLogin"] = primaryProps.Int("6"),
+            ["lastLogin"] = primaryProps.Int(PlayerState.Key(Consts.PROP_LASTLOGIN)),
             ["lastIp"] = J.Str(primarySprops.Get("15")),
-            ["createdAt"] = primaryProps.Int("5"),
+            ["createdAt"] = primaryProps.Int(PlayerState.Key(Consts.PROP_CREATETIME)),
         };
 
         foreach (var acc in runtime.Accounts.ListAllAccounts())
@@ -347,7 +347,7 @@ public sealed class GmService(ServerRuntime runtime)
             ["online"] = runtime.Sessions.FindOnlineByActor(ctx.ActorId) is not null,
             ["banned"] = runtime.Accounts.IsBanned(ctx.ActorId, ctx.AccountKey),
             ["mail"] = acc?.Mail ?? J.Str(sprops.Get("17")),
-            ["lastLogin"] = acc?.LastLogin ?? props.Int("6"),
+            ["lastLogin"] = acc?.LastLogin ?? props.Int(PlayerState.Key(Consts.PROP_LASTLOGIN)),
             ["lastIp"] = acc?.LastIp ?? J.Str(sprops.Get("15")),
             ["profile"] = new OrderedMap
             {

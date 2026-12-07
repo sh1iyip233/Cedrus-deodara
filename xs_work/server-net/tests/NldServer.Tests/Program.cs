@@ -18,7 +18,7 @@ var cases = new (string Name, Action Run)[]
     {
         var o = Options.Parse([]);
         Require(o.Port == 32011 && o.Hold == 1200 && o.StateFrom == 2 && o.Variant == 3 && o.Node0 == 300001, "numeric defaults differ");
-        Require(o.AvatarMode == "op" && o.ExitMode == "op,level" && o.BattleResult == 1 && !o.NoPatch18, "mode defaults differ");
+        Require(o.AvatarMode == "op+base" && o.ExitMode == "op,level" && o.BattleResult == 1 && !o.NoPatch18, "mode defaults differ");
         Require(o.MailMode == 1 && o.RaffleMode == 1 && o.Save == 1 && o.LevelPerChapter == 15 && o.BpSeason == 40004, "domain defaults differ");
         Require(o.DataDir == "../server" && o.CaptureDir == "../capture" && o.LogPath == "srvnet.log" && o.RngSeed is null, "new defaults differ");
         Require(o.Replay == Path.Combine("../capture", "frames_login.txt"), "default replay path differs");

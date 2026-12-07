@@ -77,7 +77,21 @@ public sealed class FramePatcher(ServerRuntime runtime)
         }
         var playerSkillEnabled=o.Save!=0&&(o.TutorialReward!=0||PlayerSkillState.IsActive(data)||isEnhanced);
         var skillSync=playerSkillEnabled&&PlayerSkillService.SyncUnlockedByActorLevel(data).Count>0;
-        if(taskReset||shopActivate||shopReset||bpSync||actSync||dispatchExpired||stageReset||friendReset||pvpReset||signSync||energySettled||fixSync||skillSync) ctx.State.SaveUnderLock();
+        var nickTimeHealed=false;
+        if(o.Save!=0&&o.TutorialReward!=0)
+        {
+            var p=data.Map("props");
+            var sp=data.Map("sprops");
+            var defaultNick=$"nld{ctx.ActorId}";
+            var curNick=J.Str(sp.Get(PlayerState.Key(Consts.PROP_NICKNAME)));
+            var setNickKey=PlayerState.Key(Consts.PROP_SET_NICK_TIME);
+            if((curNick.Length==0||curNick==defaultNick)&&p.Int(setNickKey)>0)
+            {
+                p[setNickKey]=0L;
+                nickTimeHealed=true;
+            }
+        }
+        if(taskReset||shopActivate||shopReset||bpSync||actSync||dispatchExpired||stageReset||friendReset||pvpReset||signSync||energySettled||fixSync||skillSync||nickTimeHealed) ctx.State.SaveUnderLock();
         var seen185=false; var seen187=false; var seen192=false;
         var seen31=false; var seen33=false; var seen36=false; var seen44=false; var seen152=false;
         var seen88=false; var seen171=false;

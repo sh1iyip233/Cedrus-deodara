@@ -56,7 +56,7 @@ public static class TutorialReward
         100004 => new([ITEM_P, ITEM_CHA_EXP, ITEM_ACTOR_EXP, ITEM_104101], [600, 1920, 200, 2], [ITEM_P], [7000], "教程战斗 4"),
         100005 => new([ITEM_P, ITEM_CHA_EXP, ITEM_ACTOR_EXP, ITEM_104101], [700, 1920, 200, 2], [ITEM_P], [7500], "教程战斗 5"),
         // 剧情节点：只给钻石 +20
-        300002 or 300003 or 300004 => new([], [], [ITEM_DIAMOND], [20], "教程剧情节点"),
+        300001 or 300002 or 300003 or 300004 => new([], [], [ITEM_DIAMOND], [20], "教程剧情节点"),
         _ => null
     };
 

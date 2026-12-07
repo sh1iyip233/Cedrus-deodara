@@ -96,7 +96,7 @@ internal static class ActivitySystemTests
     {
         var state = PlayerState.Defaults();
         state["seeded"] = 1L;
-        state.Map("props")["5"] = createTimeUnix;
+        state.Map("props")["4"] = createTimeUnix;
         state.Map("props")["8"] = (long)commanderLevel;
         state["taskDay"] = GameClock.DayKey(utcNow);
         state["taskWeek"] = GameClock.WeekKey(utcNow);

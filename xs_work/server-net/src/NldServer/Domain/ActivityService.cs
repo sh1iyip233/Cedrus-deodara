@@ -121,7 +121,7 @@ public sealed class ActivityService
                 var expired = ex.EndTime <= nowSec;
                 return (ex.StartTime, ex.EndTime, expired ? ActivityData.StatusNone : (ex.Status == 0 ? ActivityData.StatusRunning : ex.Status));
             }
-            var bornStart = data.Map("props").Int(PlayerState.Key(Consts.P_CREATETIME));
+            var bornStart = data.Map("props").Int(PlayerState.Key(Consts.PROP_CREATETIME));
             if (bornStart <= 0 || bornStart > nowSec) bornStart = dayStart;
             var bornEnd = bornStart + def.BornDayCount * 86400L;
             return (bornStart, bornEnd, bornEnd > nowSec ? ActivityData.StatusRunning : ActivityData.StatusNone);
@@ -405,9 +405,9 @@ public sealed class ActivityService
 
             var props = data.Map("props");
             var sprops = data.Map("sprops");
-            var actorId = props.Int(PlayerState.Key(Consts.P_ACTORID), 17179171);
+            var actorId = props.Int(PlayerState.Key(Consts.PROP_ACTORID), 17179171);
             if (actorId <= 0) actorId = 17179171;
-            var nickname = J.Str(sprops.Get(PlayerState.Key(Consts.P_NICKNAME), "指挥官"));
+            var nickname = J.Str(sprops.Get(PlayerState.Key(Consts.PROP_NICKNAME), "指挥官"));
             if (nickname.Length == 0) nickname = "指挥官";
             var headIcon = props.Int(PlayerState.Key(Consts.PROP_HEADICON), 1004);
             var avatar = props.Int(PlayerState.Key(Consts.P_AVATAR), 100001);
@@ -472,7 +472,7 @@ public sealed class ActivityService
         // ActorBorn 仍须严格校验建号时间 + BornDayCount；其余启用活动按运行中放行。
         if (ActivityData.Activities.TryGetValue(activityId, out var def) && def.BornDayCount > 0)
         {
-            var bornStart = data.Map("props").Int(PlayerState.Key(Consts.P_CREATETIME));
+            var bornStart = data.Map("props").Int(PlayerState.Key(Consts.PROP_CREATETIME));
             if (bornStart > 0 && bornStart <= nowSec && bornStart + def.BornDayCount * 86400L <= nowSec)
                 return false;
         }

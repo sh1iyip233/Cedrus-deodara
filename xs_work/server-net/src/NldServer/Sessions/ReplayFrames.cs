@@ -65,8 +65,8 @@ public sealed class ReplayFrames
         var sprops = data.Map("sprops");
         props[PlayerState.Key(Consts.P_ACCOUNTID)] = account.ActorId;
         props[PlayerState.Key(Consts.PROP_LOGIN_TYPE)] = (long)account.LoginType;
-        if (props.Int(PlayerState.Key(Consts.P_CREATETIME)) <= 0 && account.CreatedAt > 0)
-            props[PlayerState.Key(Consts.P_CREATETIME)] = account.CreatedAt;
+        if (props.Int(PlayerState.Key(Consts.PROP_CREATETIME)) <= 0 && account.CreatedAt > 0)
+            props[PlayerState.Key(Consts.PROP_CREATETIME)] = account.CreatedAt;
         sprops["0"] = account.AccountKey;
         if (J.Str(sprops.Get("2")).Length == 0 || J.Str(sprops.Get("2")) == "nld17179171")
             sprops["2"] = account.Nickname;

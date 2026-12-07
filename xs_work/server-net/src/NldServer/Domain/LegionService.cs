@@ -721,7 +721,7 @@ public sealed partial class LegionService
         var lv = Math.Max(1L, props.Int(PlayerState.Key(Consts.P_LEVEL), 1L));
         var head = props.Int(PlayerState.Key(Consts.PROP_HEADICON), 100001L);
         return new(actorId, nick, lv, head > 0 ? head : 100001L,
-            props.Int(PlayerState.Key(Consts.P_LASTLOGIN)),
+            props.Int(PlayerState.Key(Consts.PROP_LASTLOGIN)),
             props.Int(PlayerState.Key(Consts.PROP_LOGOUT_TIME)));
     }
 
