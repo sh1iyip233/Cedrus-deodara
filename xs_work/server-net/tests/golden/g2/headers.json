@@ -1,0 +1,1220 @@
+[
+ {
+  "name": "active",
+  "allActive": false,
+  "initial": {},
+  "active": [
+   440962,
+   51012,
+   320001
+  ],
+  "counts": {
+   "440962": 60,
+   "51012": 60,
+   "320001": 30
+  },
+  "state": {
+   "rafflePity": {
+    "440962": {
+     "pityLeft": 60,
+     "guaranteedUp": false,
+     "totalDraws": 0,
+     "firstPityDone": true
+    },
+    "51012": {
+     "pityLeft": 60,
+     "guaranteedUp": false,
+     "totalDraws": 0,
+     "firstPityDone": true
+    },
+    "320001": {
+     "pityLeft": 30,
+     "guaranteedUp": false,
+     "totalDraws": 0,
+     "firstPityDone": false
+    }
+   }
+  },
+  "frame": "080112060882f51a303c120608c48e03303c12060881c413301e1a0982f51ac48e0381c41322030000002a0f80b3f6d70680b3f6d70680b3f6d7063005"
+ },
+ {
+  "name": "all",
+  "allActive": true,
+  "initial": {},
+  "active": [
+   320001,
+   41025,
+   43094,
+   45088,
+   44096,
+   42095,
+   41084,
+   43021,
+   45009,
+   44008,
+   42082,
+   41026,
+   43085,
+   45054,
+   44007,
+   42010,
+   41031,
+   43030,
+   42029,
+   450092,
+   440962,
+   550932,
+   51012,
+   51010,
+   55093,
+   52054,
+   54047,
+   51008,
+   55082,
+   52029,
+   54031,
+   51006,
+   55098,
+   52030,
+   540472,
+   510102,
+   55094,
+   51015,
+   520542,
+   51088,
+   540473,
+   60001,
+   71406,
+   71408,
+   71409,
+   71410,
+   71000
+  ],
+  "counts": {
+   "320001": 30,
+   "41025": 60,
+   "43094": 60,
+   "45088": 60,
+   "44096": 60,
+   "42095": 60,
+   "41084": 60,
+   "43021": 60,
+   "45009": 60,
+   "44008": 60,
+   "42082": 60,
+   "41026": 60,
+   "43085": 60,
+   "45054": 60,
+   "44007": 60,
+   "42010": 60,
+   "41031": 60,
+   "43030": 60,
+   "42029": 60,
+   "450092": 60,
+   "440962": 60,
+   "550932": 60,
+   "51012": 60,
+   "51010": 60,
+   "55093": 60,
+   "52054": 60,
+   "54047": 60,
+   "51008": 60,
+   "55082": 60,
+   "52029": 60,
+   "54031": 60,
+   "51006": 60,
+   "55098": 60,
+   "52030": 60,
+   "540472": 60,
+   "510102": 60,
+   "55094": 60,
+   "51015": 60,
+   "520542": 60,
+   "51088": 60,
+   "540473": 60,
+   "60001": 10,
+   "71406": 60,
+   "71408": 60,
+   "71409": 60,
+   "71410": 60,
+   "71000": 60
+  },
+  "state": {
+   "rafflePity": {
+    "320001": {
+     "pityLeft": 30,
+     "guaranteedUp": false,
+     "totalDraws": 0,
+     "firstPityDone": false
+    },
+    "41025": {
+     "pityLeft": 60,
+     "guaranteedUp": false,
+     "totalDraws": 0,
+     "firstPityDone": true
+    },
+    "43094": {
+     "pityLeft": 60,
+     "guaranteedUp": false,
+     "totalDraws": 0,
+     "firstPityDone": true
+    },
+    "45088": {
+     "pityLeft": 60,
+     "guaranteedUp": false,
+     "totalDraws": 0,
+     "firstPityDone": true
+    },
+    "44096": {
+     "pityLeft": 60,
+     "guaranteedUp": false,
+     "totalDraws": 0,
+     "firstPityDone": true
+    },
+    "42095": {
+     "pityLeft": 60,
+     "guaranteedUp": false,
+     "totalDraws": 0,
+     "firstPityDone": true
+    },
+    "41084": {
+     "pityLeft": 60,
+     "guaranteedUp": false,
+     "totalDraws": 0,
+     "firstPityDone": true
+    },
+    "43021": {
+     "pityLeft": 60,
+     "guaranteedUp": false,
+     "totalDraws": 0,
+     "firstPityDone": true
+    },
+    "45009": {
+     "pityLeft": 60,
+     "guaranteedUp": false,
+     "totalDraws": 0,
+     "firstPityDone": true
+    },
+    "44008": {
+     "pityLeft": 60,
+     "guaranteedUp": false,
+     "totalDraws": 0,
+     "firstPityDone": true
+    },
+    "42082": {
+     "pityLeft": 60,
+     "guaranteedUp": false,
+     "totalDraws": 0,
+     "firstPityDone": true
+    },
+    "41026": {
+     "pityLeft": 60,
+     "guaranteedUp": false,
+     "totalDraws": 0,
+     "firstPityDone": true
+    },
+    "43085": {
+     "pityLeft": 60,
+     "guaranteedUp": false,
+     "totalDraws": 0,
+     "firstPityDone": true
+    },
+    "45054": {
+     "pityLeft": 60,
+     "guaranteedUp": false,
+     "totalDraws": 0,
+     "firstPityDone": true
+    },
+    "44007": {
+     "pityLeft": 60,
+     "guaranteedUp": false,
+     "totalDraws": 0,
+     "firstPityDone": true
+    },
+    "42010": {
+     "pityLeft": 60,
+     "guaranteedUp": false,
+     "totalDraws": 0,
+     "firstPityDone": true
+    },
+    "41031": {
+     "pityLeft": 60,
+     "guaranteedUp": false,
+     "totalDraws": 0,
+     "firstPityDone": true
+    },
+    "43030": {
+     "pityLeft": 60,
+     "guaranteedUp": false,
+     "totalDraws": 0,
+     "firstPityDone": true
+    },
+    "42029": {
+     "pityLeft": 60,
+     "guaranteedUp": false,
+     "totalDraws": 0,
+     "firstPityDone": true
+    },
+    "450092": {
+     "pityLeft": 60,
+     "guaranteedUp": false,
+     "totalDraws": 0,
+     "firstPityDone": true
+    },
+    "440962": {
+     "pityLeft": 60,
+     "guaranteedUp": false,
+     "totalDraws": 0,
+     "firstPityDone": true
+    },
+    "550932": {
+     "pityLeft": 60,
+     "guaranteedUp": false,
+     "totalDraws": 0,
+     "firstPityDone": true
+    },
+    "51012": {
+     "pityLeft": 60,
+     "guaranteedUp": false,
+     "totalDraws": 0,
+     "firstPityDone": true
+    },
+    "51010": {
+     "pityLeft": 60,
+     "guaranteedUp": false,
+     "totalDraws": 0,
+     "firstPityDone": true
+    },
+    "55093": {
+     "pityLeft": 60,
+     "guaranteedUp": false,
+     "totalDraws": 0,
+     "firstPityDone": true
+    },
+    "52054": {
+     "pityLeft": 60,
+     "guaranteedUp": false,
+     "totalDraws": 0,
+     "firstPityDone": true
+    },
+    "54047": {
+     "pityLeft": 60,
+     "guaranteedUp": false,
+     "totalDraws": 0,
+     "firstPityDone": true
+    },
+    "51008": {
+     "pityLeft": 60,
+     "guaranteedUp": false,
+     "totalDraws": 0,
+     "firstPityDone": true
+    },
+    "55082": {
+     "pityLeft": 60,
+     "guaranteedUp": false,
+     "totalDraws": 0,
+     "firstPityDone": true
+    },
+    "52029": {
+     "pityLeft": 60,
+     "guaranteedUp": false,
+     "totalDraws": 0,
+     "firstPityDone": true
+    },
+    "54031": {
+     "pityLeft": 60,
+     "guaranteedUp": false,
+     "totalDraws": 0,
+     "firstPityDone": true
+    },
+    "51006": {
+     "pityLeft": 60,
+     "guaranteedUp": false,
+     "totalDraws": 0,
+     "firstPityDone": true
+    },
+    "55098": {
+     "pityLeft": 60,
+     "guaranteedUp": false,
+     "totalDraws": 0,
+     "firstPityDone": true
+    },
+    "52030": {
+     "pityLeft": 60,
+     "guaranteedUp": false,
+     "totalDraws": 0,
+     "firstPityDone": true
+    },
+    "540472": {
+     "pityLeft": 60,
+     "guaranteedUp": false,
+     "totalDraws": 0,
+     "firstPityDone": true
+    },
+    "510102": {
+     "pityLeft": 60,
+     "guaranteedUp": false,
+     "totalDraws": 0,
+     "firstPityDone": true
+    },
+    "55094": {
+     "pityLeft": 60,
+     "guaranteedUp": false,
+     "totalDraws": 0,
+     "firstPityDone": true
+    },
+    "51015": {
+     "pityLeft": 60,
+     "guaranteedUp": false,
+     "totalDraws": 0,
+     "firstPityDone": true
+    },
+    "520542": {
+     "pityLeft": 60,
+     "guaranteedUp": false,
+     "totalDraws": 0,
+     "firstPityDone": true
+    },
+    "51088": {
+     "pityLeft": 60,
+     "guaranteedUp": false,
+     "totalDraws": 0,
+     "firstPityDone": true
+    },
+    "540473": {
+     "pityLeft": 60,
+     "guaranteedUp": false,
+     "totalDraws": 0,
+     "firstPityDone": true
+    },
+    "60001": {
+     "pityLeft": 10,
+     "guaranteedUp": false,
+     "totalDraws": 0,
+     "firstPityDone": true
+    },
+    "71406": {
+     "pityLeft": 60,
+     "guaranteedUp": false,
+     "totalDraws": 0,
+     "firstPityDone": true
+    },
+    "71408": {
+     "pityLeft": 60,
+     "guaranteedUp": false,
+     "totalDraws": 0,
+     "firstPityDone": true
+    },
+    "71409": {
+     "pityLeft": 60,
+     "guaranteedUp": false,
+     "totalDraws": 0,
+     "firstPityDone": true
+    },
+    "71410": {
+     "pityLeft": 60,
+     "guaranteedUp": false,
+     "totalDraws": 0,
+     "firstPityDone": true
+    },
+    "71000": {
+     "pityLeft": 60,
+     "guaranteedUp": false,
+     "totalDraws": 0,
+     "firstPityDone": true
+    }
+   }
+  },
+  "frame": "080112060881c413301e120608c1c002303c120608d6d002303c120608a0e002303c120608c0d802303c120608efc802303c120608fcc002303c1206088dd002303c120608d1df02303c120608e8d702303c120608e2c802303c120608c2c002303c120608cdd002303c120608fedf02303c120608e7d702303c1206089ac802303c120608c7c002303c12060896d002303c120608adc802303c120608acbc1b303c12060882f51a303c12060894d021303c120608c48e03303c120608c28e03303c120608b5ae03303c120608d69603303c1206089fa603303c120608c08e03303c120608aaae03303c120608bd9603303c1206088fa603303c120608be8e03303c120608baae03303c120608be9603303c120608b8fe20303c12060896911f303c120608b6ae03303c120608c78e03303c120608dee21f303c120608908f03303c120608b9fe20303c120608e1d403300a120608eead04303c120608f0ad04303c120608f1ad04303c120608f2ad04303c120608d8aa04303c1a8d0181c413c1c002d6d002a0e002c0d802efc802fcc0028dd002d1df02e8d702e2c802c2c002cdd002fedf02e7d7029ac802c7c00296d002adc802acbc1b82f51a94d021c48e03c28e03b5ae03d696039fa603c08e03aaae03bd96038fa603be8e03baae03be9603b8fe2096911fb6ae03c78e03dee21f908f03b9fe20e1d403eead04f0ad04f1ad04f2ad04d8aa04222f00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000002aeb0180b3f6d70680b3f6d70680b3f6d70680b3f6d70680b3f6d70680b3f6d70680b3f6d70680b3f6d70680b3f6d70680b3f6d70680b3f6d70680b3f6d70680b3f6d70680b3f6d70680b3f6d70680b3f6d70680b3f6d70680b3f6d70680b3f6d70680b3f6d70680b3f6d70680b3f6d70680b3f6d70680b3f6d70680b3f6d70680b3f6d70680b3f6d70680b3f6d70680b3f6d70680b3f6d70680b3f6d70680b3f6d70680b3f6d70680b3f6d70680b3f6d70680b3f6d70680b3f6d70680b3f6d70680b3f6d70680b3f6d70680b3f6d70680b3f6d70680b3f6d70680b3f6d70680b3f6d70680b3f6d70680b3f6d7063005"
+ },
+ {
+  "name": "newbie_exhausted",
+  "allActive": true,
+  "initial": {
+   "rafflePity": {
+    "60001": {
+     "totalDraws": 10
+    }
+   }
+  },
+  "active": [
+   320001,
+   41025,
+   43094,
+   45088,
+   44096,
+   42095,
+   41084,
+   43021,
+   45009,
+   44008,
+   42082,
+   41026,
+   43085,
+   45054,
+   44007,
+   42010,
+   41031,
+   43030,
+   42029,
+   450092,
+   440962,
+   550932,
+   51012,
+   51010,
+   55093,
+   52054,
+   54047,
+   51008,
+   55082,
+   52029,
+   54031,
+   51006,
+   55098,
+   52030,
+   540472,
+   510102,
+   55094,
+   51015,
+   520542,
+   51088,
+   540473,
+   71406,
+   71408,
+   71409,
+   71410,
+   71000
+  ],
+  "counts": {
+   "320001": 30,
+   "41025": 60,
+   "43094": 60,
+   "45088": 60,
+   "44096": 60,
+   "42095": 60,
+   "41084": 60,
+   "43021": 60,
+   "45009": 60,
+   "44008": 60,
+   "42082": 60,
+   "41026": 60,
+   "43085": 60,
+   "45054": 60,
+   "44007": 60,
+   "42010": 60,
+   "41031": 60,
+   "43030": 60,
+   "42029": 60,
+   "450092": 60,
+   "440962": 60,
+   "550932": 60,
+   "51012": 60,
+   "51010": 60,
+   "55093": 60,
+   "52054": 60,
+   "54047": 60,
+   "51008": 60,
+   "55082": 60,
+   "52029": 60,
+   "54031": 60,
+   "51006": 60,
+   "55098": 60,
+   "52030": 60,
+   "540472": 60,
+   "510102": 60,
+   "55094": 60,
+   "51015": 60,
+   "520542": 60,
+   "51088": 60,
+   "540473": 60,
+   "71406": 60,
+   "71408": 60,
+   "71409": 60,
+   "71410": 60,
+   "71000": 60
+  },
+  "state": {
+   "rafflePity": {
+    "60001": {
+     "totalDraws": 10
+    },
+    "320001": {
+     "pityLeft": 30,
+     "guaranteedUp": false,
+     "totalDraws": 0,
+     "firstPityDone": false
+    },
+    "41025": {
+     "pityLeft": 60,
+     "guaranteedUp": false,
+     "totalDraws": 0,
+     "firstPityDone": true
+    },
+    "43094": {
+     "pityLeft": 60,
+     "guaranteedUp": false,
+     "totalDraws": 0,
+     "firstPityDone": true
+    },
+    "45088": {
+     "pityLeft": 60,
+     "guaranteedUp": false,
+     "totalDraws": 0,
+     "firstPityDone": true
+    },
+    "44096": {
+     "pityLeft": 60,
+     "guaranteedUp": false,
+     "totalDraws": 0,
+     "firstPityDone": true
+    },
+    "42095": {
+     "pityLeft": 60,
+     "guaranteedUp": false,
+     "totalDraws": 0,
+     "firstPityDone": true
+    },
+    "41084": {
+     "pityLeft": 60,
+     "guaranteedUp": false,
+     "totalDraws": 0,
+     "firstPityDone": true
+    },
+    "43021": {
+     "pityLeft": 60,
+     "guaranteedUp": false,
+     "totalDraws": 0,
+     "firstPityDone": true
+    },
+    "45009": {
+     "pityLeft": 60,
+     "guaranteedUp": false,
+     "totalDraws": 0,
+     "firstPityDone": true
+    },
+    "44008": {
+     "pityLeft": 60,
+     "guaranteedUp": false,
+     "totalDraws": 0,
+     "firstPityDone": true
+    },
+    "42082": {
+     "pityLeft": 60,
+     "guaranteedUp": false,
+     "totalDraws": 0,
+     "firstPityDone": true
+    },
+    "41026": {
+     "pityLeft": 60,
+     "guaranteedUp": false,
+     "totalDraws": 0,
+     "firstPityDone": true
+    },
+    "43085": {
+     "pityLeft": 60,
+     "guaranteedUp": false,
+     "totalDraws": 0,
+     "firstPityDone": true
+    },
+    "45054": {
+     "pityLeft": 60,
+     "guaranteedUp": false,
+     "totalDraws": 0,
+     "firstPityDone": true
+    },
+    "44007": {
+     "pityLeft": 60,
+     "guaranteedUp": false,
+     "totalDraws": 0,
+     "firstPityDone": true
+    },
+    "42010": {
+     "pityLeft": 60,
+     "guaranteedUp": false,
+     "totalDraws": 0,
+     "firstPityDone": true
+    },
+    "41031": {
+     "pityLeft": 60,
+     "guaranteedUp": false,
+     "totalDraws": 0,
+     "firstPityDone": true
+    },
+    "43030": {
+     "pityLeft": 60,
+     "guaranteedUp": false,
+     "totalDraws": 0,
+     "firstPityDone": true
+    },
+    "42029": {
+     "pityLeft": 60,
+     "guaranteedUp": false,
+     "totalDraws": 0,
+     "firstPityDone": true
+    },
+    "450092": {
+     "pityLeft": 60,
+     "guaranteedUp": false,
+     "totalDraws": 0,
+     "firstPityDone": true
+    },
+    "440962": {
+     "pityLeft": 60,
+     "guaranteedUp": false,
+     "totalDraws": 0,
+     "firstPityDone": true
+    },
+    "550932": {
+     "pityLeft": 60,
+     "guaranteedUp": false,
+     "totalDraws": 0,
+     "firstPityDone": true
+    },
+    "51012": {
+     "pityLeft": 60,
+     "guaranteedUp": false,
+     "totalDraws": 0,
+     "firstPityDone": true
+    },
+    "51010": {
+     "pityLeft": 60,
+     "guaranteedUp": false,
+     "totalDraws": 0,
+     "firstPityDone": true
+    },
+    "55093": {
+     "pityLeft": 60,
+     "guaranteedUp": false,
+     "totalDraws": 0,
+     "firstPityDone": true
+    },
+    "52054": {
+     "pityLeft": 60,
+     "guaranteedUp": false,
+     "totalDraws": 0,
+     "firstPityDone": true
+    },
+    "54047": {
+     "pityLeft": 60,
+     "guaranteedUp": false,
+     "totalDraws": 0,
+     "firstPityDone": true
+    },
+    "51008": {
+     "pityLeft": 60,
+     "guaranteedUp": false,
+     "totalDraws": 0,
+     "firstPityDone": true
+    },
+    "55082": {
+     "pityLeft": 60,
+     "guaranteedUp": false,
+     "totalDraws": 0,
+     "firstPityDone": true
+    },
+    "52029": {
+     "pityLeft": 60,
+     "guaranteedUp": false,
+     "totalDraws": 0,
+     "firstPityDone": true
+    },
+    "54031": {
+     "pityLeft": 60,
+     "guaranteedUp": false,
+     "totalDraws": 0,
+     "firstPityDone": true
+    },
+    "51006": {
+     "pityLeft": 60,
+     "guaranteedUp": false,
+     "totalDraws": 0,
+     "firstPityDone": true
+    },
+    "55098": {
+     "pityLeft": 60,
+     "guaranteedUp": false,
+     "totalDraws": 0,
+     "firstPityDone": true
+    },
+    "52030": {
+     "pityLeft": 60,
+     "guaranteedUp": false,
+     "totalDraws": 0,
+     "firstPityDone": true
+    },
+    "540472": {
+     "pityLeft": 60,
+     "guaranteedUp": false,
+     "totalDraws": 0,
+     "firstPityDone": true
+    },
+    "510102": {
+     "pityLeft": 60,
+     "guaranteedUp": false,
+     "totalDraws": 0,
+     "firstPityDone": true
+    },
+    "55094": {
+     "pityLeft": 60,
+     "guaranteedUp": false,
+     "totalDraws": 0,
+     "firstPityDone": true
+    },
+    "51015": {
+     "pityLeft": 60,
+     "guaranteedUp": false,
+     "totalDraws": 0,
+     "firstPityDone": true
+    },
+    "520542": {
+     "pityLeft": 60,
+     "guaranteedUp": false,
+     "totalDraws": 0,
+     "firstPityDone": true
+    },
+    "51088": {
+     "pityLeft": 60,
+     "guaranteedUp": false,
+     "totalDraws": 0,
+     "firstPityDone": true
+    },
+    "540473": {
+     "pityLeft": 60,
+     "guaranteedUp": false,
+     "totalDraws": 0,
+     "firstPityDone": true
+    },
+    "71406": {
+     "pityLeft": 60,
+     "guaranteedUp": false,
+     "totalDraws": 0,
+     "firstPityDone": true
+    },
+    "71408": {
+     "pityLeft": 60,
+     "guaranteedUp": false,
+     "totalDraws": 0,
+     "firstPityDone": true
+    },
+    "71409": {
+     "pityLeft": 60,
+     "guaranteedUp": false,
+     "totalDraws": 0,
+     "firstPityDone": true
+    },
+    "71410": {
+     "pityLeft": 60,
+     "guaranteedUp": false,
+     "totalDraws": 0,
+     "firstPityDone": true
+    },
+    "71000": {
+     "pityLeft": 60,
+     "guaranteedUp": false,
+     "totalDraws": 0,
+     "firstPityDone": true
+    }
+   }
+  },
+  "frame": "080112060881c413301e120608c1c002303c120608d6d002303c120608a0e002303c120608c0d802303c120608efc802303c120608fcc002303c1206088dd002303c120608d1df02303c120608e8d702303c120608e2c802303c120608c2c002303c120608cdd002303c120608fedf02303c120608e7d702303c1206089ac802303c120608c7c002303c12060896d002303c120608adc802303c120608acbc1b303c12060882f51a303c12060894d021303c120608c48e03303c120608c28e03303c120608b5ae03303c120608d69603303c1206089fa603303c120608c08e03303c120608aaae03303c120608bd9603303c1206088fa603303c120608be8e03303c120608baae03303c120608be9603303c120608b8fe20303c12060896911f303c120608b6ae03303c120608c78e03303c120608dee21f303c120608908f03303c120608b9fe20303c120608eead04303c120608f0ad04303c120608f1ad04303c120608f2ad04303c120608d8aa04303c1a8a0181c413c1c002d6d002a0e002c0d802efc802fcc0028dd002d1df02e8d702e2c802c2c002cdd002fedf02e7d7029ac802c7c00296d002adc802acbc1b82f51a94d021c48e03c28e03b5ae03d696039fa603c08e03aaae03bd96038fa603be8e03baae03be9603b8fe2096911fb6ae03c78e03dee21f908f03b9fe20eead04f0ad04f1ad04f2ad04d8aa04222e000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000002ae60180b3f6d70680b3f6d70680b3f6d70680b3f6d70680b3f6d70680b3f6d70680b3f6d70680b3f6d70680b3f6d70680b3f6d70680b3f6d70680b3f6d70680b3f6d70680b3f6d70680b3f6d70680b3f6d70680b3f6d70680b3f6d70680b3f6d70680b3f6d70680b3f6d70680b3f6d70680b3f6d70680b3f6d70680b3f6d70680b3f6d70680b3f6d70680b3f6d70680b3f6d70680b3f6d70680b3f6d70680b3f6d70680b3f6d70680b3f6d70680b3f6d70680b3f6d70680b3f6d70680b3f6d70680b3f6d70680b3f6d70680b3f6d70680b3f6d70680b3f6d70680b3f6d70680b3f6d70680b3f6d7063005"
+ },
+ {
+  "name": "inherited",
+  "allActive": true,
+  "initial": {
+   "rafflePity": {
+    "_group_2_pityLeft": 17,
+    "_group_3_pityLeft": 29,
+    "_group_5_pityLeft": 41
+   }
+  },
+  "active": [
+   320001,
+   41025,
+   43094,
+   45088,
+   44096,
+   42095,
+   41084,
+   43021,
+   45009,
+   44008,
+   42082,
+   41026,
+   43085,
+   45054,
+   44007,
+   42010,
+   41031,
+   43030,
+   42029,
+   450092,
+   440962,
+   550932,
+   51012,
+   51010,
+   55093,
+   52054,
+   54047,
+   51008,
+   55082,
+   52029,
+   54031,
+   51006,
+   55098,
+   52030,
+   540472,
+   510102,
+   55094,
+   51015,
+   520542,
+   51088,
+   540473,
+   60001,
+   71406,
+   71408,
+   71409,
+   71410,
+   71000
+  ],
+  "counts": {
+   "320001": 30,
+   "41025": 17,
+   "43094": 17,
+   "45088": 17,
+   "44096": 17,
+   "42095": 17,
+   "41084": 17,
+   "43021": 17,
+   "45009": 17,
+   "44008": 17,
+   "42082": 17,
+   "41026": 17,
+   "43085": 17,
+   "45054": 17,
+   "44007": 17,
+   "42010": 17,
+   "41031": 17,
+   "43030": 17,
+   "42029": 17,
+   "450092": 17,
+   "440962": 17,
+   "550932": 29,
+   "51012": 29,
+   "51010": 29,
+   "55093": 29,
+   "52054": 29,
+   "54047": 29,
+   "51008": 29,
+   "55082": 29,
+   "52029": 29,
+   "54031": 29,
+   "51006": 29,
+   "55098": 29,
+   "52030": 29,
+   "540472": 29,
+   "510102": 29,
+   "55094": 29,
+   "51015": 29,
+   "520542": 29,
+   "51088": 29,
+   "540473": 29,
+   "60001": 10,
+   "71406": 41,
+   "71408": 41,
+   "71409": 41,
+   "71410": 41,
+   "71000": 41
+  },
+  "state": {
+   "rafflePity": {
+    "_group_2_pityLeft": 17,
+    "_group_3_pityLeft": 29,
+    "_group_5_pityLeft": 41,
+    "320001": {
+     "pityLeft": 30,
+     "guaranteedUp": false,
+     "totalDraws": 0,
+     "firstPityDone": false
+    },
+    "41025": {
+     "pityLeft": 17,
+     "guaranteedUp": false,
+     "totalDraws": 0,
+     "firstPityDone": true
+    },
+    "43094": {
+     "pityLeft": 17,
+     "guaranteedUp": false,
+     "totalDraws": 0,
+     "firstPityDone": true
+    },
+    "45088": {
+     "pityLeft": 17,
+     "guaranteedUp": false,
+     "totalDraws": 0,
+     "firstPityDone": true
+    },
+    "44096": {
+     "pityLeft": 17,
+     "guaranteedUp": false,
+     "totalDraws": 0,
+     "firstPityDone": true
+    },
+    "42095": {
+     "pityLeft": 17,
+     "guaranteedUp": false,
+     "totalDraws": 0,
+     "firstPityDone": true
+    },
+    "41084": {
+     "pityLeft": 17,
+     "guaranteedUp": false,
+     "totalDraws": 0,
+     "firstPityDone": true
+    },
+    "43021": {
+     "pityLeft": 17,
+     "guaranteedUp": false,
+     "totalDraws": 0,
+     "firstPityDone": true
+    },
+    "45009": {
+     "pityLeft": 17,
+     "guaranteedUp": false,
+     "totalDraws": 0,
+     "firstPityDone": true
+    },
+    "44008": {
+     "pityLeft": 17,
+     "guaranteedUp": false,
+     "totalDraws": 0,
+     "firstPityDone": true
+    },
+    "42082": {
+     "pityLeft": 17,
+     "guaranteedUp": false,
+     "totalDraws": 0,
+     "firstPityDone": true
+    },
+    "41026": {
+     "pityLeft": 17,
+     "guaranteedUp": false,
+     "totalDraws": 0,
+     "firstPityDone": true
+    },
+    "43085": {
+     "pityLeft": 17,
+     "guaranteedUp": false,
+     "totalDraws": 0,
+     "firstPityDone": true
+    },
+    "45054": {
+     "pityLeft": 17,
+     "guaranteedUp": false,
+     "totalDraws": 0,
+     "firstPityDone": true
+    },
+    "44007": {
+     "pityLeft": 17,
+     "guaranteedUp": false,
+     "totalDraws": 0,
+     "firstPityDone": true
+    },
+    "42010": {
+     "pityLeft": 17,
+     "guaranteedUp": false,
+     "totalDraws": 0,
+     "firstPityDone": true
+    },
+    "41031": {
+     "pityLeft": 17,
+     "guaranteedUp": false,
+     "totalDraws": 0,
+     "firstPityDone": true
+    },
+    "43030": {
+     "pityLeft": 17,
+     "guaranteedUp": false,
+     "totalDraws": 0,
+     "firstPityDone": true
+    },
+    "42029": {
+     "pityLeft": 17,
+     "guaranteedUp": false,
+     "totalDraws": 0,
+     "firstPityDone": true
+    },
+    "450092": {
+     "pityLeft": 17,
+     "guaranteedUp": false,
+     "totalDraws": 0,
+     "firstPityDone": true
+    },
+    "440962": {
+     "pityLeft": 17,
+     "guaranteedUp": false,
+     "totalDraws": 0,
+     "firstPityDone": true
+    },
+    "550932": {
+     "pityLeft": 29,
+     "guaranteedUp": false,
+     "totalDraws": 0,
+     "firstPityDone": true
+    },
+    "51012": {
+     "pityLeft": 29,
+     "guaranteedUp": false,
+     "totalDraws": 0,
+     "firstPityDone": true
+    },
+    "51010": {
+     "pityLeft": 29,
+     "guaranteedUp": false,
+     "totalDraws": 0,
+     "firstPityDone": true
+    },
+    "55093": {
+     "pityLeft": 29,
+     "guaranteedUp": false,
+     "totalDraws": 0,
+     "firstPityDone": true
+    },
+    "52054": {
+     "pityLeft": 29,
+     "guaranteedUp": false,
+     "totalDraws": 0,
+     "firstPityDone": true
+    },
+    "54047": {
+     "pityLeft": 29,
+     "guaranteedUp": false,
+     "totalDraws": 0,
+     "firstPityDone": true
+    },
+    "51008": {
+     "pityLeft": 29,
+     "guaranteedUp": false,
+     "totalDraws": 0,
+     "firstPityDone": true
+    },
+    "55082": {
+     "pityLeft": 29,
+     "guaranteedUp": false,
+     "totalDraws": 0,
+     "firstPityDone": true
+    },
+    "52029": {
+     "pityLeft": 29,
+     "guaranteedUp": false,
+     "totalDraws": 0,
+     "firstPityDone": true
+    },
+    "54031": {
+     "pityLeft": 29,
+     "guaranteedUp": false,
+     "totalDraws": 0,
+     "firstPityDone": true
+    },
+    "51006": {
+     "pityLeft": 29,
+     "guaranteedUp": false,
+     "totalDraws": 0,
+     "firstPityDone": true
+    },
+    "55098": {
+     "pityLeft": 29,
+     "guaranteedUp": false,
+     "totalDraws": 0,
+     "firstPityDone": true
+    },
+    "52030": {
+     "pityLeft": 29,
+     "guaranteedUp": false,
+     "totalDraws": 0,
+     "firstPityDone": true
+    },
+    "540472": {
+     "pityLeft": 29,
+     "guaranteedUp": false,
+     "totalDraws": 0,
+     "firstPityDone": true
+    },
+    "510102": {
+     "pityLeft": 29,
+     "guaranteedUp": false,
+     "totalDraws": 0,
+     "firstPityDone": true
+    },
+    "55094": {
+     "pityLeft": 29,
+     "guaranteedUp": false,
+     "totalDraws": 0,
+     "firstPityDone": true
+    },
+    "51015": {
+     "pityLeft": 29,
+     "guaranteedUp": false,
+     "totalDraws": 0,
+     "firstPityDone": true
+    },
+    "520542": {
+     "pityLeft": 29,
+     "guaranteedUp": false,
+     "totalDraws": 0,
+     "firstPityDone": true
+    },
+    "51088": {
+     "pityLeft": 29,
+     "guaranteedUp": false,
+     "totalDraws": 0,
+     "firstPityDone": true
+    },
+    "540473": {
+     "pityLeft": 29,
+     "guaranteedUp": false,
+     "totalDraws": 0,
+     "firstPityDone": true
+    },
+    "60001": {
+     "pityLeft": 10,
+     "guaranteedUp": false,
+     "totalDraws": 0,
+     "firstPityDone": true
+    },
+    "71406": {
+     "pityLeft": 41,
+     "guaranteedUp": false,
+     "totalDraws": 0,
+     "firstPityDone": true
+    },
+    "71408": {
+     "pityLeft": 41,
+     "guaranteedUp": false,
+     "totalDraws": 0,
+     "firstPityDone": true
+    },
+    "71409": {
+     "pityLeft": 41,
+     "guaranteedUp": false,
+     "totalDraws": 0,
+     "firstPityDone": true
+    },
+    "71410": {
+     "pityLeft": 41,
+     "guaranteedUp": false,
+     "totalDraws": 0,
+     "firstPityDone": true
+    },
+    "71000": {
+     "pityLeft": 41,
+     "guaranteedUp": false,
+     "totalDraws": 0,
+     "firstPityDone": true
+    }
+   }
+  },
+  "frame": "080112060881c413301e120608c1c0023011120608d6d0023011120608a0e0023011120608c0d8023011120608efc8023011120608fcc00230111206088dd0023011120608d1df023011120608e8d7023011120608e2c8023011120608c2c0023011120608cdd0023011120608fedf023011120608e7d70230111206089ac8023011120608c7c002301112060896d0023011120608adc8023011120608acbc1b301112060882f51a301112060894d021301d120608c48e03301d120608c28e03301d120608b5ae03301d120608d69603301d1206089fa603301d120608c08e03301d120608aaae03301d120608bd9603301d1206088fa603301d120608be8e03301d120608baae03301d120608be9603301d120608b8fe20301d12060896911f301d120608b6ae03301d120608c78e03301d120608dee21f301d120608908f03301d120608b9fe20301d120608e1d403300a120608eead043029120608f0ad043029120608f1ad043029120608f2ad043029120608d8aa0430291a8d0181c413c1c002d6d002a0e002c0d802efc802fcc0028dd002d1df02e8d702e2c802c2c002cdd002fedf02e7d7029ac802c7c00296d002adc802acbc1b82f51a94d021c48e03c28e03b5ae03d696039fa603c08e03aaae03bd96038fa603be8e03baae03be9603b8fe2096911fb6ae03c78e03dee21f908f03b9fe20e1d403eead04f0ad04f1ad04f2ad04d8aa04222f00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000002aeb0180b3f6d70680b3f6d70680b3f6d70680b3f6d70680b3f6d70680b3f6d70680b3f6d70680b3f6d70680b3f6d70680b3f6d70680b3f6d70680b3f6d70680b3f6d70680b3f6d70680b3f6d70680b3f6d70680b3f6d70680b3f6d70680b3f6d70680b3f6d70680b3f6d70680b3f6d70680b3f6d70680b3f6d70680b3f6d70680b3f6d70680b3f6d70680b3f6d70680b3f6d70680b3f6d70680b3f6d70680b3f6d70680b3f6d70680b3f6d70680b3f6d70680b3f6d70680b3f6d70680b3f6d70680b3f6d70680b3f6d70680b3f6d70680b3f6d70680b3f6d70680b3f6d70680b3f6d70680b3f6d70680b3f6d7063005"
+ }
+]

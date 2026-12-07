@@ -1,0 +1,52 @@
+[
+ {
+  "input": null,
+  "mids": [
+   130,
+   131
+  ],
+  "error": false
+ },
+ {
+  "input": "",
+  "mids": [
+   130,
+   131
+  ],
+  "error": false
+ },
+ {
+  "input": "120-123,125 # comment\n128,128",
+  "mids": [
+   120,
+   121,
+   122,
+   123,
+   125,
+   128,
+   128
+  ],
+  "error": false
+ },
+ {
+  "input": "3-1, 9-10-99",
+  "mids": [
+   9,
+   10
+  ],
+  "error": false
+ },
+ {
+  "input": "bad",
+  "mids": null,
+  "error": true
+ },
+ {
+  "input": "# empty",
+  "mids": [
+   130,
+   131
+  ],
+  "error": false
+ }
+]

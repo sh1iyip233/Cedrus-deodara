@@ -1,0 +1,28 @@
+[
+ {
+  "name": "missing",
+  "bytes": null,
+  "variants": {}
+ },
+ {
+  "name": "empty",
+  "bytes": "",
+  "variants": {}
+ },
+ {
+  "name": "duplicates",
+  "bytes": "aWR4PTAsIGFjaz1sYXN0LCB4PTEsIHg9MiwgaWdub3JlZCwgPXZhbHVlLCBpbD1ub25l",
+  "variants": {
+   "idx": "0",
+   "ack": "last",
+   "x": "2",
+   "": "value",
+   "il": "none"
+  }
+ },
+ {
+  "name": "bad_utf8",
+  "bytes": "/w==",
+  "variants": {}
+ }
+]

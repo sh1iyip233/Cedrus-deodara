@@ -1,0 +1,708 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>雪松私服 · GM 作战指挥后台</title>
+  <link rel="stylesheet" href="/gm/styles.css">
+</head>
+<body>
+  <!-- 登录遮罩（仅在配置了 gmPassword 且未登录时显示） -->
+  <div id="login-overlay" class="overlay hidden">
+    <div class="login-card">
+      <div class="login-brand">
+        <div class="brand-badge">GM</div>
+        <div>
+          <h1>雪松私服 GM 后台</h1>
+          <p>请输入管理员访问密码继续操作</p>
+        </div>
+      </div>
+      <form id="login-form">
+        <label class="field">
+          <span>管理员密码</span>
+          <input type="password" id="login-password" placeholder="输入 hotupdate.json 中配置的 gmPassword" autocomplete="current-password" required>
+        </label>
+        <div id="login-error" class="form-error hidden"></div>
+        <button type="submit" class="btn btn-primary btn-block">登录后台</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- 确认弹窗 -->
+  <div id="confirm-overlay" class="overlay hidden">
+    <div class="modal-card modal-sm">
+      <h3 id="confirm-title">确认操作</h3>
+      <p id="confirm-message" class="muted"></p>
+      <div class="modal-actions">
+        <button id="confirm-cancel" class="btn btn-ghost">取消</button>
+        <button id="confirm-ok" class="btn btn-danger">确认执行</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 角色编辑弹窗 -->
+  <div id="char-modal" class="overlay hidden">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h3 id="char-modal-title">编辑角色属性</h3>
+        <button class="icon-btn" id="char-modal-close">&times;</button>
+      </div>
+      <form id="char-edit-form" class="form-grid">
+        <input type="hidden" id="ce-id">
+        <label class="field">
+          <span>等级 (1-60)</span>
+          <input type="number" id="ce-level" min="1" max="60">
+        </label>
+        <label class="field">
+          <span>突破阶段</span>
+          <input type="number" id="ce-break" min="0" max="6">
+        </label>
+        <label class="field">
+          <span>进修 / 觉醒阶段</span>
+          <input type="number" id="ce-awake" min="0" max="6">
+        </label>
+        <label class="field">
+          <span>好感度等级</span>
+          <input type="number" id="ce-likability" min="1" max="15">
+        </label>
+        <label class="field">
+          <span>技能 1 等级</span>
+          <input type="number" id="ce-sk1" min="1" max="10">
+        </label>
+        <label class="field">
+          <span>技能 2 等级</span>
+          <input type="number" id="ce-sk2" min="1" max="10">
+        </label>
+        <label class="field">
+          <span>技能 3 等级</span>
+          <input type="number" id="ce-sk3" min="1" max="10">
+        </label>
+        <label class="field">
+          <span>当前穿戴涂装 ID</span>
+          <input type="number" id="ce-skin" min="1" max="99">
+        </label>
+        <div class="modal-actions full-row">
+          <button type="button" id="ce-max-btn" class="btn btn-accent">一键满配</button>
+          <div class="spacer"></div>
+          <button type="button" id="ce-cancel-btn" class="btn btn-ghost">取消</button>
+          <button type="submit" class="btn btn-primary">保存并推送</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Toast 通知栈 -->
+  <div id="toast-stack" class="toast-stack"></div>
+
+  <!-- 主布局 -->
+  <div class="app-shell">
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-badge">NLD</div>
+        <div>
+          <div class="brand-title">雪松 GM 后台</div>
+          <div class="brand-sub" id="sidebar-subtitle">连接中...</div>
+        </div>
+      </div>
+
+      <nav class="nav" id="sidebar-nav">
+        <div class="nav-group">总览与运维</div>
+        <button class="nav-item active" data-view="overview">仪表盘与运维</button>
+        <button class="nav-item" data-view="logs">实时运行日志</button>
+
+        <div class="nav-group">玩家与账号</div>
+        <button class="nav-item" data-view="players">账号与封禁管理</button>
+        <button class="nav-item" data-view="profile">指挥官档案编辑</button>
+
+        <div class="nav-group">养成与资产</div>
+        <button class="nav-item" data-view="items">道具与货币发放</button>
+        <button class="nav-item" data-view="characters">角色解锁与满配</button>
+        <button class="nav-item" data-view="vehicles">载具图鉴解锁</button>
+        <button class="nav-item" data-view="levels">关卡与星级管理</button>
+
+        <div class="nav-group">运营配置</div>
+        <button class="nav-item" data-view="mails">邮件发送与邮箱</button>
+        <button class="nav-item" data-view="giftcodes">礼包码运营</button>
+        <button class="nav-item" data-view="gacha">卡池与保底管理</button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div class="status-pill" id="server-status-pill">
+          <span class="dot"></span>
+          <span id="server-status-text">检查状态...</span>
+        </div>
+      </div>
+    </aside>
+
+    <div class="main-col">
+      <header class="topbar">
+        <div class="topbar-left">
+          <h2 id="view-title">仪表盘与运维</h2>
+          <span class="badge badge-muted" id="view-meta">127.0.0.1</span>
+        </div>
+        <div class="topbar-right">
+          <div class="player-picker">
+            <span class="picker-label">当前目标玩家</span>
+            <select id="global-player-select"></select>
+            <span id="global-player-online" class="badge badge-muted">离线</span>
+          </div>
+          <button id="btn-refresh-all" class="btn btn-ghost btn-sm" title="刷新当前视图数据">刷新</button>
+          <button id="btn-logout" class="btn btn-ghost btn-sm hidden">退出登录</button>
+        </div>
+      </header>
+
+      <main class="content" id="main-content">
+        <!-- 1. 总览与运维 -->
+        <section class="view active" id="view-overview">
+          <div class="kpi-grid" id="overview-kpis"></div>
+
+          <div class="grid-2">
+            <div class="card">
+              <div class="card-head">
+                <h3>全服走马灯公告广播</h3>
+                <span class="badge badge-info">mid=64 实时推送</span>
+              </div>
+              <form id="broadcast-form" class="stack">
+                <textarea id="broadcast-text" rows="3" placeholder="输入要在所有在线客户端顶部滚动展示的公告内容..."></textarea>
+                <div class="row-between">
+                  <label class="checkbox">
+                    <input type="checkbox" id="broadcast-persist">
+                    <span>同时写入 hotupdate.json 持久保存</span>
+                  </label>
+                  <button type="submit" class="btn btn-primary">发送走马灯公告</button>
+                </div>
+              </form>
+            </div>
+
+            <div class="card">
+              <div class="card-head">
+                <h3>服务器维护与版本控制</h3>
+                <span class="badge badge-muted">hotupdate.json</span>
+              </div>
+              <form id="maintenance-form" class="form-grid">
+                <label class="field">
+                  <span>FixVersion（热更版本号）</span>
+                  <input type="number" id="ctrl-fixver" min="1" value="4">
+                </label>
+                <label class="field">
+                  <span>服务器状态</span>
+                  <select id="ctrl-maint">
+                    <option value="false">正常运行（开放登录）</option>
+                    <option value="true">维护模式（踢全服并拒绝登录）</option>
+                  </select>
+                </label>
+                <label class="field full-row">
+                  <span>维护提示文案</span>
+                  <input type="text" id="ctrl-maint-msg" placeholder="服务器维护中，请稍后再试。">
+                </label>
+                <div class="row-between full-row">
+                  <label class="checkbox">
+                    <input type="checkbox" id="ctrl-force-kick">
+                    <span>FixVersion 递增时强踢旧版本</span>
+                  </label>
+                  <button type="submit" class="btn btn-accent">应用运维设置</button>
+                </div>
+              </form>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-head">
+              <h3>快捷运维指令</h3>
+              <div class="btn-group">
+                <button id="btn-reload-cfg" class="btn btn-ghost">热重载全部配置</button>
+                <button id="btn-daychange" class="btn btn-ghost">手动触发跨日推送 (mid=155)</button>
+                <button id="btn-kick-all" class="btn btn-danger">全服踢下线</button>
+              </div>
+            </div>
+            <p class="muted small">热重载会自动同步 gacha.json / shop.json / activities.json / cultivation.json / auth.json / hotupdate.json 并向在线玩家增量推帧。</p>
+          </div>
+
+          <div class="card">
+            <div class="card-head">
+              <h3>当前在线会话</h3>
+              <span class="badge badge-success" id="sessions-count-badge">0 在线</span>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Session</th>
+                    <th>Actor ID</th>
+                    <th>昵称 / 等级</th>
+                    <th>账号标识</th>
+                    <th>来源地址</th>
+                    <th>最后心跳</th>
+                    <th class="right">操作</th>
+                  </tr>
+                </thead>
+                <tbody id="sessions-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- 2. 实时日志 -->
+        <section class="view" id="view-logs">
+          <div class="card">
+            <div class="card-head">
+              <h3>服务端运行日志（内存环形缓冲最近 500 条）</h3>
+              <div class="btn-group">
+                <input type="text" id="log-keyword" class="input-sm" placeholder="筛选关键字，如 gm-web / error">
+                <label class="checkbox">
+                  <input type="checkbox" id="log-auto" checked>
+                  <span>自动刷新 (2s)</span>
+                </label>
+                <button id="btn-log-refresh" class="btn btn-ghost btn-sm">立即拉取</button>
+                <button id="btn-log-clear" class="btn btn-ghost btn-sm">清屏</button>
+              </div>
+            </div>
+            <pre id="log-console" class="log-console"></pre>
+          </div>
+        </section>
+
+        <!-- 3. 账号与玩家列表 -->
+        <section class="view" id="view-players">
+          <div class="card">
+            <div class="card-head">
+              <h3>全部账号列表</h3>
+              <div class="btn-group">
+                <input type="text" id="player-search" class="input-sm" placeholder="搜索 ActorID / 昵称 / AccountKey">
+                <button id="btn-player-search" class="btn btn-ghost btn-sm">搜索</button>
+              </div>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Actor ID</th>
+                    <th>昵称</th>
+                    <th>等级</th>
+                    <th>账号标识</th>
+                    <th>状态</th>
+                    <th>最近登录 / IP</th>
+                    <th class="right">操作</th>
+                  </tr>
+                </thead>
+                <tbody id="players-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- 4. 指挥官档案编辑 -->
+        <section class="view" id="view-profile">
+          <div class="kpi-grid" id="profile-summary-kpis"></div>
+          <div class="card">
+            <div class="card-head">
+              <h3>编辑指挥官基础属性</h3>
+              <span class="badge badge-info">在线即时推送 mid=11 / 12 / 15</span>
+            </div>
+            <form id="profile-form" class="form-grid">
+              <label class="field">
+                <span>指挥官昵称</span>
+                <input type="text" id="pf-nickname" maxlength="32">
+              </label>
+              <label class="field">
+                <span>指挥官等级 (1-60)</span>
+                <input type="number" id="pf-level" min="1" max="60">
+              </label>
+              <label class="field">
+                <span>当前等级经验</span>
+                <input type="number" id="pf-exp" min="0">
+              </label>
+              <label class="field">
+                <span>指挥点数 / 体力 (Item 4)</span>
+                <input type="number" id="pf-stamina" min="0">
+              </label>
+              <label class="field">
+                <span>新手引导进度 (logic[25])</span>
+                <div class="inline-input">
+                  <input type="number" id="pf-guide" min="0">
+                  <button type="button" id="btn-guide-skip" class="btn btn-ghost btn-sm" title="设为 1000 跳过主引导">跳过(1000)</button>
+                </div>
+              </label>
+              <label class="field">
+                <span>头像 ID (HeadIcon)</span>
+                <input type="number" id="pf-headicon" min="0">
+              </label>
+              <label class="field">
+                <span>指挥官形象 (Avatar)</span>
+                <input type="number" id="pf-avatar" min="0">
+              </label>
+              <label class="field">
+                <span>主界面背景 ID</span>
+                <input type="number" id="pf-background" min="0">
+              </label>
+              <div class="modal-actions full-row">
+                <button type="submit" class="btn btn-primary">保存档案并推送客户端</button>
+              </div>
+            </form>
+          </div>
+        </section>
+
+        <!-- 5. 道具与货币发放 -->
+        <section class="view" id="view-items">
+          <div class="card">
+            <div class="card-head">
+              <h3>一键补给预设包</h3>
+              <span class="badge badge-info">弹出获得提示 (mid=23) + 同步背包 (mid=12)</span>
+            </div>
+            <div id="item-presets" class="preset-grid"></div>
+          </div>
+
+          <div class="grid-2">
+            <div class="card">
+              <div class="card-head">
+                <h3>自定义道具发放 / 修改</h3>
+              </div>
+              <form id="item-form" class="form-grid">
+                <label class="field full-row">
+                  <span>快速选择常用道具</span>
+                  <select id="item-quick-select">
+                    <option value="">-- 选择常用货币/抽卡券/材料自动填入 --</option>
+                  </select>
+                </label>
+                <label class="field">
+                  <span>道具 ID</span>
+                  <input type="number" id="item-id" min="1" required placeholder="例如 2 (钻石)">
+                </label>
+                <label class="field">
+                  <span>数量（add 模式可填负数扣除）</span>
+                  <input type="number" id="item-count" required value="10000">
+                </label>
+                <label class="field">
+                  <span>操作模式</span>
+                  <select id="item-mode">
+                    <option value="add">增减数量 (add)</option>
+                    <option value="set">直接设为目标数量 (set)</option>
+                  </select>
+                </label>
+                <label class="field">
+                  <span>客户端弹窗</span>
+                  <select id="item-popup">
+                    <option value="true">弹出获得奖励弹窗 (mid=23)</option>
+                    <option value="false">静默刷新背包 (仅 mid=12)</option>
+                  </select>
+                </label>
+                <div class="modal-actions full-row">
+                  <button type="submit" class="btn btn-primary">执行道具操作</button>
+                </div>
+              </form>
+            </div>
+
+            <div class="card">
+              <div class="card-head">
+                <h3>常用核心资源快捷发放</h3>
+              </div>
+              <div id="common-items-chips" class="chip-grid"></div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-head">
+              <h3>当前玩家背包库存</h3>
+              <input type="text" id="bag-search" class="input-sm" placeholder="过滤道具 ID 或名称">
+            </div>
+            <div class="table-wrap max-h-table">
+              <table>
+                <thead>
+                  <tr>
+                    <th>道具 ID</th>
+                    <th>名称</th>
+                    <th>当前数量</th>
+                    <th class="right">快捷操作</th>
+                  </tr>
+                </thead>
+                <tbody id="bag-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- 6. 角色解锁与满配 -->
+        <section class="view" id="view-characters">
+          <div class="card">
+            <div class="card-head">
+              <h3>角色图鉴与批量养成</h3>
+              <div class="btn-group">
+                <button id="btn-unlock-all-chars" class="btn btn-primary">一键解锁全图鉴角色</button>
+                <button id="btn-max-all-chars" class="btn btn-accent">已拥有角色一键满配</button>
+              </div>
+            </div>
+            <div class="filter-bar">
+              <select id="char-filter-owned" class="input-sm">
+                <option value="all">全部角色</option>
+                <option value="owned">仅看已拥有</option>
+                <option value="unowned">仅看未拥有</option>
+              </select>
+              <input type="text" id="char-search" class="input-sm" placeholder="按角色 ID 或阵营过滤">
+              <span class="muted small" id="char-stats"></span>
+            </div>
+            <div class="table-wrap max-h-table">
+              <table>
+                <thead>
+                  <tr>
+                    <th>角色 ID</th>
+                    <th>星级</th>
+                    <th>阵营</th>
+                    <th>状态</th>
+                    <th>等级 / 突破 / 进修</th>
+                    <th>技能 / 好感 / 涂装</th>
+                    <th class="right">操作</th>
+                  </tr>
+                </thead>
+                <tbody id="chars-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- 7. 载具图鉴解锁 -->
+        <section class="view" id="view-vehicles">
+          <div class="card">
+            <div class="card-head">
+              <h3>载具管理（全量 48 辆）</h3>
+              <div class="btn-group">
+                <span class="muted small" id="vehicle-stats"></span>
+                <button id="btn-unlock-all-vehicles" class="btn btn-primary">一键解锁全部载具</button>
+              </div>
+            </div>
+            <div class="table-wrap max-h-table">
+              <table>
+                <thead>
+                  <tr>
+                    <th>载具 ID</th>
+                    <th>类型</th>
+                    <th>阶数</th>
+                    <th>状态</th>
+                    <th>已装部件</th>
+                    <th class="right">操作</th>
+                  </tr>
+                </thead>
+                <tbody id="vehicles-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- 8. 关卡与星级管理 -->
+        <section class="view" id="view-levels">
+          <div class="card">
+            <div class="card-head">
+              <h3>关卡进度批量操作</h3>
+              <div class="btn-group">
+                <button id="btn-unlock-main-levels" class="btn btn-primary">主线全部三星通关</button>
+                <button id="btn-unlock-all-levels" class="btn btn-accent">全服所有关卡三星通关</button>
+                <button id="btn-reset-stars" class="btn btn-danger">清空所有星级</button>
+              </div>
+            </div>
+            <form id="level-single-form" class="inline-form">
+              <input type="number" id="lvl-id" placeholder="指定关卡 ID，如 100101" required>
+              <select id="lvl-stars">
+                <option value="3">3 星通关</option>
+                <option value="2">2 星通关</option>
+                <option value="1">1 星通关</option>
+                <option value="0">0 星仅通关</option>
+              </select>
+              <button type="submit" class="btn btn-primary btn-sm">解锁/更新单关</button>
+              <span class="muted small" id="level-stats"></span>
+            </form>
+          </div>
+
+          <div class="card">
+            <div class="card-head">
+              <h3>按章节管理</h3>
+              <input type="text" id="chapter-search" class="input-sm" placeholder="筛选章节或关卡 ID">
+            </div>
+            <div id="chapters-list" class="chapter-grid"></div>
+          </div>
+        </section>
+
+        <!-- 9. 邮件发送与邮箱 -->
+        <section class="view" id="view-mails">
+          <div class="grid-2">
+            <div class="card">
+              <div class="card-head">
+                <h3>发送系统邮件</h3>
+                <span class="badge badge-info">在线即时红点推送 mid=31/33</span>
+              </div>
+              <form id="mail-send-form" class="stack">
+                <div class="form-grid">
+                  <label class="field">
+                    <span>收件范围</span>
+                    <select id="mail-scope">
+                      <option value="single">仅发送给当前目标玩家</option>
+                      <option value="all">发送给全服所有账号</option>
+                    </select>
+                  </label>
+                  <label class="field">
+                    <span>有效期（天）</span>
+                    <input type="number" id="mail-expire" min="1" max="365" value="30">
+                  </label>
+                </div>
+                <label class="field">
+                  <span>邮件标题</span>
+                  <input type="text" id="mail-title" required placeholder="例如：指挥部特别补给">
+                </label>
+                <label class="field">
+                  <span>邮件正文</span>
+                  <textarea id="mail-body" rows="3" placeholder="准将同志，请查收以下补给物资..."></textarea>
+                </label>
+
+                <div class="attach-box">
+                  <div class="row-between">
+                    <span class="small muted">邮件附件列表</span>
+                    <div class="btn-group">
+                      <select id="mail-attach-preset" class="input-sm">
+                        <option value="">快捷添加附件...</option>
+                      </select>
+                      <button type="button" id="btn-mail-add-row" class="btn btn-ghost btn-sm">+ 手动加一行</button>
+                    </div>
+                  </div>
+                  <div id="mail-attach-rows" class="attach-rows"></div>
+                </div>
+
+                <div class="modal-actions">
+                  <button type="submit" class="btn btn-primary">立即发送邮件</button>
+                </div>
+              </form>
+            </div>
+
+            <div class="card">
+              <div class="card-head">
+                <h3>当前玩家邮箱</h3>
+                <div class="btn-group">
+                  <button id="btn-mail-clean-claimed" class="btn btn-ghost btn-sm">清理已领邮件</button>
+                </div>
+              </div>
+              <div class="table-wrap max-h-table">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>标题 / ID</th>
+                      <th>状态</th>
+                      <th>附件</th>
+                      <th class="right">操作</th>
+                    </tr>
+                  </thead>
+                  <tbody id="mails-tbody"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 10. 礼包码运营 -->
+        <section class="view" id="view-giftcodes">
+          <div class="grid-2">
+            <div class="card">
+              <div class="card-head">
+                <h3>新增 / 修改自定义礼包码</h3>
+                <span class="badge badge-muted">giftcodes.json 热生效</span>
+              </div>
+              <form id="giftcode-form" class="stack">
+                <div class="form-grid">
+                  <label class="field">
+                    <span>兑换码（自动大写）</span>
+                    <input type="text" id="gc-code" required placeholder="例如：SNOW2026" maxlength="64">
+                  </label>
+                  <label class="field">
+                    <span>礼包标题说明</span>
+                    <input type="text" id="gc-title" placeholder="例如：周年纪念礼包">
+                  </label>
+                </div>
+                <label class="field">
+                  <span>过期时间（留空表示永不过期）</span>
+                  <input type="datetime-local" id="gc-expire">
+                </label>
+                <div class="attach-box">
+                  <div class="row-between">
+                    <span class="small muted">奖励内容</span>
+                    <button type="button" id="btn-gc-add-row" class="btn btn-ghost btn-sm">+ 添加奖励项</button>
+                  </div>
+                  <div id="gc-reward-rows" class="attach-rows"></div>
+                </div>
+                <div class="modal-actions">
+                  <button type="submit" class="btn btn-primary">保存礼包码</button>
+                </div>
+              </form>
+            </div>
+
+            <div class="card">
+              <div class="card-head">
+                <h3>当前生效礼包码列表</h3>
+              </div>
+              <div class="table-wrap max-h-table">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>兑换码</th>
+                      <th>来源 / 标题</th>
+                      <th>奖励明细</th>
+                      <th class="right">操作</th>
+                    </tr>
+                  </thead>
+                  <tbody id="giftcodes-tbody"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 11. 卡池与保底管理 -->
+        <section class="view" id="view-gacha">
+          <div class="grid-2">
+            <div class="card">
+              <div class="card-head">
+                <h3>当前开放卡池配置 (active_pools)</h3>
+                <div class="btn-group">
+                  <input type="text" id="gacha-search" class="input-sm" placeholder="筛选卡池名或 ID">
+                  <button id="btn-gacha-save" class="btn btn-primary btn-sm">保存并推送在线玩家</button>
+                </div>
+              </div>
+              <div class="table-wrap max-h-table">
+                <table>
+                  <thead>
+                    <tr>
+                      <th style="width:42px;">开放</th>
+                      <th>卡池 ID</th>
+                      <th>名称</th>
+                      <th>UP 角色 / 组</th>
+                      <th>保底</th>
+                    </tr>
+                  </thead>
+                  <tbody id="gacha-pools-tbody"></tbody>
+                </table>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-head">
+                <h3>当前玩家卡池保底进度</h3>
+                <button id="btn-pity-reset-all" class="btn btn-danger btn-sm">清空全部保底</button>
+              </div>
+              <div class="table-wrap max-h-table">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>卡池</th>
+                      <th>距保底</th>
+                      <th>累计抽数</th>
+                      <th>大保底</th>
+                      <th class="right">操作</th>
+                    </tr>
+                  </thead>
+                  <tbody id="pity-tbody"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <script src="/gm/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,23 @@
+{
+ "oracleSha256": {
+  "server\\state.py": "be2ef89513fe63f5cc25414c035fdfd5f8c104377f35aec12ab6816c18414aa5",
+  "server\\mail.py": "fa4fc204851603957171121a6bf102fdf7f9561ff1ddb35fd07acfc29c6e5f1e",
+  "server\\raffle.py": "27fe9cb22a944c15cb8739f6a2c06d3786e6e2237d3d2199d87360ba91d85a36",
+  "server\\srv26.py": "53cafe472254fa62c635cb228ea1eab297b256bcccf4b721917c4aeed1ecdb64",
+  "server\\savestate.json": "dff8c44fc1b3438a84b7e7ff33bcacb85cfe27654fe62f7bad2390fce58339cc",
+  "server\\mails.json": "f8f026c0dcce00b9ad52df4866e5fac2ea9c77a3070dbb2ab152cea2f4d29844",
+  "server\\gacha.json": "b327a2bc08408edd331a01f016c42bb8c9991fca26c60c608af6027a3966c05a"
+ },
+ "baseline": "server-net/evidence/g6.5/baseline-post-g65",
+ "clock": 1794400000,
+ "counts": {
+  "pools": 47,
+  "businessCases": 333,
+  "businessSteps": 668,
+  "stateCases": 6,
+  "mailCases": 6,
+  "headers": 4,
+  "hotCases": 6
+ },
+ "unchanged": true
+}

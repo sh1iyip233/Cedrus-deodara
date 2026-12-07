@@ -1,0 +1,81 @@
+# ==============================================================================
+# Cedrus deodara (雪松) - .gitignore
+# 仅保留核心源码、单元测试、协议文档、运行必需静态配置与直连 APK 构建脚本，
+# 排除原始游戏资源、重打包二进制、抓包/内存转储、编译产物、截图、日志与个人存档。
+# ==============================================================================
+
+# --- 根目录大体积二进制、解包与工作目录 ---
+/*.apk
+/*.zip
+/xs_apk/
+/release/
+/shots/
+/evidence/
+
+# --- 直连 APK 打包目录：仅保留构建脚本 ---
+/xs_repack/*
+!/xs_repack/build_direct_apk.py
+
+# --- xs_work：白名单管理，排除逆向转储、抓包、反编译工具与临时脚本 ---
+/xs_work/*
+!/xs_work/server-net/
+!/xs_work/protocol/
+!/xs_work/proto/
+!/xs_work/scripts/
+!/xs_work/capture/
+!/xs_work/server/
+
+# --- xs_work/capture：仅保留运行必需的只读协议资源 ---
+/xs_work/capture/*
+!/xs_work/capture/frames_login.txt
+!/xs_work/capture/sbox_init.json
+!/xs_work/capture/level_ids.txt
+!/xs_work/capture/cdn/
+/xs_work/capture/cdn/*
+!/xs_work/capture/cdn/_ExtBuildInfo.json
+
+# --- xs_work/server：仅保留纯净游戏配置表（排除个人存档、账号与日志） ---
+/xs_work/server/*
+!/xs_work/server/cultivation.json
+!/xs_work/server/shop.json
+!/xs_work/server/gacha.json
+!/xs_work/server/hotupdate.json
+!/xs_work/server/battle_mids.txt
+!/xs_work/server/raffle_variant.txt
+
+# --- .NET / C# 编译产物与测试证据 ---
+**/bin/
+**/obj/
+/xs_work/server-net/dist/
+/xs_work/server-net/evidence/
+.vs/
+*.user
+*.suo
+
+# --- Python / 运行时临时文件与日志 ---
+__pycache__/
+*.py[cod]
+*.log
+*.out
+*.tmp
+
+# --- 存档、备份、密钥与媒体文件 ---
+savestate*.json*
+accounts*.json*
+mails*.json*
+legions*.json*
+!*.golden.json
+*.keystore
+*.jks
+*.apk
+*.idsig
+*.so
+*.elf
+*.bin
+*.png
+*.jpg
+*.jpeg
+*.mp4
+*.zip
+*.7z
+*.xz

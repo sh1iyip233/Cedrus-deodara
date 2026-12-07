@@ -1,0 +1,14 @@
+{
+ "business.json": "116cea33d504010207c618fb432a5b6c3c503e1ddf4a56093c65f5074c8d3495",
+ "defaults.json": "64523ebacc860b57712c1bff396b7a06b33b2fcdd5ef77bffda855fbb0918566",
+ "gacha-files.json": "664af0fe76fbec3983eac905d2eea36c2420f24833d07529dae85e549de4b9d5",
+ "headers.json": "7bf3551063fe1c3ed0b4a1e0f1d85e0875e5b921b5f77c61c698662bbb5a72f5",
+ "hot.json": "39aabf498e05cba74447cea91659a319ec9dba77cd8fbbdd5fe8acb329c80d63",
+ "mail.json": "755e29b09d4b94201c83226e4cc482a6502c99b136ae494a42dafde2e8903ada",
+ "mails.golden.json": "f8f026c0dcce00b9ad52df4866e5fac2ea9c77a3070dbb2ab152cea2f4d29844",
+ "provenance.json": "3810df4160d2ea058e1ebc09d8eb643dd64f6a56b66cb37ecb46fe7c865b7bd2",
+ "savestate-live.golden.json": "80d909be3daa4ae0ca48a33809a5d6f682125f230226a5c7909a28ecc421d8fa",
+ "savestate.golden.json": "dff8c44fc1b3438a84b7e7ff33bcacb85cfe27654fe62f7bad2390fce58339cc",
+ "state.json": "0b935d101d762e921cb6a5af9a92334e648044a326c545fb84af929500a1b59f",
+ "variants.json": "804b4fd9e8b29f202f94b5ff9628ef83e1c11462cb406253e45fd6d99bc277f8"
+}

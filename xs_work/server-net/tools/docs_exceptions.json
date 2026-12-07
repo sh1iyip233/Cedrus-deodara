@@ -1,0 +1,408 @@
+{
+  "version": 2,
+  "policy": "Line-exact allowlist: path + line number + SHA-256 of the UTF-8 line, judged per scan scope. No file-wide exemptions. Any new hit, any rewritten registered line, or any orphaned entry in the scanned scope keeps the gate at FAIL. archive/, backup/, evidence/ are excluded by scope.",
+  "counts": {
+    "total": 49,
+    "legacyRuntime": 49,
+    "terminology": 0,
+    "historicalLedger": 29,
+    "migrationContract": 3,
+    "oracleHarness": 9,
+    "contractMandated": 2,
+    "researchTooling": 6
+  },
+  "entries": [
+    {
+      "path": "xs_repack/deploy.sh",
+      "line": 7,
+      "sha256": "c79084f14b5eb17f1666935553145d73c24f94910afc1ac572b2edf7f9fe7539",
+      "scope": "LegacyRuntime",
+      "category": "research-tooling",
+      "reason": "Non-gateway research/packaging tooling outside migration scope per non-goals."
+    },
+    {
+      "path": "xs_work/exp_boot.ps1",
+      "line": 4,
+      "sha256": "fbacefe14f293cdf19b1011eef627440e7c77ee6641a5ca18ccab9ec0d768583",
+      "scope": "LegacyRuntime",
+      "category": "research-tooling",
+      "reason": "Non-gateway research/packaging tooling outside migration scope per non-goals."
+    },
+    {
+      "path": "xs_work/exp_draw_unused.ps1",
+      "line": 5,
+      "sha256": "fbacefe14f293cdf19b1011eef627440e7c77ee6641a5ca18ccab9ec0d768583",
+      "scope": "LegacyRuntime",
+      "category": "research-tooling",
+      "reason": "Non-gateway research/packaging tooling outside migration scope per non-goals."
+    },
+    {
+      "path": "xs_work/exp_draw.ps1",
+      "line": 4,
+      "sha256": "fbacefe14f293cdf19b1011eef627440e7c77ee6641a5ca18ccab9ec0d768583",
+      "scope": "LegacyRuntime",
+      "category": "research-tooling",
+      "reason": "Non-gateway research/packaging tooling outside migration scope per non-goals."
+    },
+    {
+      "path": "xs_work/exp_full.ps1",
+      "line": 4,
+      "sha256": "fbacefe14f293cdf19b1011eef627440e7c77ee6641a5ca18ccab9ec0d768583",
+      "scope": "LegacyRuntime",
+      "category": "research-tooling",
+      "reason": "Non-gateway research/packaging tooling outside migration scope per non-goals."
+    },
+    {
+      "path": "xs_work/protocol/C2S加密进展.md",
+      "line": 42,
+      "sha256": "c1851c361b1235ca24c9d441a600dc563b9e09cb478a0e5d793cf49594f9ea89",
+      "scope": "LegacyRuntime",
+      "category": "historical-ledger",
+      "reason": "Historical evidence ledger/section the task requires byte-identical; the old path names are the recorded facts."
+    },
+    {
+      "path": "xs_work/protocol/C2S加密已破译.md",
+      "line": 110,
+      "sha256": "a59dc822219e7ae4ca4a1bec97964435042ebda5a125aba9654e507e03baf6e6",
+      "scope": "LegacyRuntime",
+      "category": "historical-ledger",
+      "reason": "Historical evidence ledger/section the task requires byte-identical; the old path names are the recorded facts."
+    },
+    {
+      "path": "xs_work/protocol/C2S加密已破译.md",
+      "line": 111,
+      "sha256": "484b69def1b7eba3ee229b2fed94b901288d82b06a87ed093d5ba7f240a9edbc",
+      "scope": "LegacyRuntime",
+      "category": "historical-ledger",
+      "reason": "Historical evidence ledger/section the task requires byte-identical; the old path names are the recorded facts."
+    },
+    {
+      "path": "xs_work/protocol/C2S加密已破译.md",
+      "line": 112,
+      "sha256": "238af6387b6a129a22091e6ab08a89d3f34fa0e3723c5280b9f7b2626be5d3a0",
+      "scope": "LegacyRuntime",
+      "category": "historical-ledger",
+      "reason": "Historical evidence ledger/section the task requires byte-identical; the old path names are the recorded facts."
+    },
+    {
+      "path": "xs_work/protocol/C2S加密已破译.md",
+      "line": 113,
+      "sha256": "77df294d4864d45136184a92c736e6f918ac33a84f9c98faaa804e337861469b",
+      "scope": "LegacyRuntime",
+      "category": "historical-ledger",
+      "reason": "Historical evidence ledger/section the task requires byte-identical; the old path names are the recorded facts."
+    },
+    {
+      "path": "xs_work/protocol/C2S加密已破译.md",
+      "line": 214,
+      "sha256": "0646e212eca73386ec171577a3726c57a7db7d7afc3ebe5469751f4757ed3b3f",
+      "scope": "LegacyRuntime",
+      "category": "historical-ledger",
+      "reason": "Historical evidence ledger/section the task requires byte-identical; the old path names are the recorded facts."
+    },
+    {
+      "path": "xs_work/protocol/C2S加密已破译.md",
+      "line": 233,
+      "sha256": "867774510125db9cf83ac48e04a632f2ff89b79fbc5b528ffc1f8fd37a732cdd",
+      "scope": "LegacyRuntime",
+      "category": "historical-ledger",
+      "reason": "Historical evidence ledger/section the task requires byte-identical; the old path names are the recorded facts."
+    },
+    {
+      "path": "xs_work/protocol/C2S加密已破译.md",
+      "line": 241,
+      "sha256": "1339678338900e3bbcb81da6c097041b6d016818f0ee5cf96898ab5f7f3f9dd6",
+      "scope": "LegacyRuntime",
+      "category": "historical-ledger",
+      "reason": "Historical evidence ledger/section the task requires byte-identical; the old path names are the recorded facts."
+    },
+    {
+      "path": "xs_work/raffle_experiments.md",
+      "line": 1,
+      "sha256": "bd128525e74cf9944ce5bcc450bfee1a1de4a9c6cf4455179ec8ada266f05703",
+      "scope": "LegacyRuntime",
+      "category": "historical-ledger",
+      "reason": "Historical evidence ledger/section the task requires byte-identical; the old path names are the recorded facts."
+    },
+    {
+      "path": "xs_work/raffle_experiments.md",
+      "line": 7,
+      "sha256": "4680a85bd35d374b8adae54c1086a8e30ad3ecb8f0508087bfa02315f6ea1f55",
+      "scope": "LegacyRuntime",
+      "category": "historical-ledger",
+      "reason": "Historical evidence ledger/section the task requires byte-identical; the old path names are the recorded facts."
+    },
+    {
+      "path": "xs_work/raffle_experiments.md",
+      "line": 8,
+      "sha256": "db6c258f7c07b683b805a2e69a6e732f096d36bc3f10cbb670bf6c1a503fd561",
+      "scope": "LegacyRuntime",
+      "category": "historical-ledger",
+      "reason": "Historical evidence ledger/section the task requires byte-identical; the old path names are the recorded facts."
+    },
+    {
+      "path": "xs_work/raffle_experiments.md",
+      "line": 10,
+      "sha256": "6ec46fc0e084c319dc9d7af4ad4aba6c70a2fcf51e90128fd8e78290053f3b53",
+      "scope": "LegacyRuntime",
+      "category": "historical-ledger",
+      "reason": "Historical evidence ledger/section the task requires byte-identical; the old path names are the recorded facts."
+    },
+    {
+      "path": "xs_work/raffle_experiments.md",
+      "line": 11,
+      "sha256": "a4c360d8bae62d42de40d256a30b3446464c38867ba1f14d00236f24feaa48ed",
+      "scope": "LegacyRuntime",
+      "category": "historical-ledger",
+      "reason": "Historical evidence ledger/section the task requires byte-identical; the old path names are the recorded facts."
+    },
+    {
+      "path": "xs_work/raffle_experiments.md",
+      "line": 12,
+      "sha256": "033adbab7d0919c1d16871698fe934d0b0a736e62c4acfec14a32a3e3d38ad20",
+      "scope": "LegacyRuntime",
+      "category": "historical-ledger",
+      "reason": "Historical evidence ledger/section the task requires byte-identical; the old path names are the recorded facts."
+    },
+    {
+      "path": "xs_work/raffle_experiments.md",
+      "line": 13,
+      "sha256": "cff97b86ef9777438a6ffe4c2b2cbbcfdbbe48c1ce2fec6f2df2e14bab2d90f1",
+      "scope": "LegacyRuntime",
+      "category": "historical-ledger",
+      "reason": "Historical evidence ledger/section the task requires byte-identical; the old path names are the recorded facts."
+    },
+    {
+      "path": "xs_work/raffle_experiments.md",
+      "line": 14,
+      "sha256": "3e17cac3647ccbd6f63f721d11320503b33d5bfcae0944ab36f2a85a6ec1d51d",
+      "scope": "LegacyRuntime",
+      "category": "historical-ledger",
+      "reason": "Historical evidence ledger/section the task requires byte-identical; the old path names are the recorded facts."
+    },
+    {
+      "path": "xs_work/raffle_experiments.md",
+      "line": 15,
+      "sha256": "eae4da7a87e7f8e34a438a005bfe0ed939199d92a5b4a771edfe8906b0cbd5f4",
+      "scope": "LegacyRuntime",
+      "category": "historical-ledger",
+      "reason": "Historical evidence ledger/section the task requires byte-identical; the old path names are the recorded facts."
+    },
+    {
+      "path": "xs_work/raffle_experiments.md",
+      "line": 16,
+      "sha256": "0a05db1b6d6535017e45af5a50e1afd3202b170cc16a22b2da39bacd06d994a5",
+      "scope": "LegacyRuntime",
+      "category": "historical-ledger",
+      "reason": "Historical evidence ledger/section the task requires byte-identical; the old path names are the recorded facts."
+    },
+    {
+      "path": "xs_work/raffle_experiments.md",
+      "line": 18,
+      "sha256": "fb0f561a137bbf49a00ecb6c54c9ca4eca6deae2b74d57fd32aef387a2d25f54",
+      "scope": "LegacyRuntime",
+      "category": "historical-ledger",
+      "reason": "Historical evidence ledger/section the task requires byte-identical; the old path names are the recorded facts."
+    },
+    {
+      "path": "xs_work/raffle_experiments.md",
+      "line": 19,
+      "sha256": "c7ec62fa55bf12a02fc1f6dfa1264583d2aa4486732fbbb927485e2dafaf1071",
+      "scope": "LegacyRuntime",
+      "category": "historical-ledger",
+      "reason": "Historical evidence ledger/section the task requires byte-identical; the old path names are the recorded facts."
+    },
+    {
+      "path": "xs_work/raffle_experiments.md",
+      "line": 20,
+      "sha256": "d448696caec928b20139c6da970a7089c4e2a532110a771c4b24c149906a3e2c",
+      "scope": "LegacyRuntime",
+      "category": "historical-ledger",
+      "reason": "Historical evidence ledger/section the task requires byte-identical; the old path names are the recorded facts."
+    },
+    {
+      "path": "xs_work/raffle_experiments.md",
+      "line": 21,
+      "sha256": "c01074c35d2c503b5c50d2935cb7da6a00c5e1b6601fd213ea23161871c6a852",
+      "scope": "LegacyRuntime",
+      "category": "historical-ledger",
+      "reason": "Historical evidence ledger/section the task requires byte-identical; the old path names are the recorded facts."
+    },
+    {
+      "path": "xs_work/raffle_experiments.md",
+      "line": 22,
+      "sha256": "423878cd683c93afa826c1a1b12ab1bbd8f704f58e381d8c94f82cedc4602ac9",
+      "scope": "LegacyRuntime",
+      "category": "historical-ledger",
+      "reason": "Historical evidence ledger/section the task requires byte-identical; the old path names are the recorded facts."
+    },
+    {
+      "path": "xs_work/raffle_experiments.md",
+      "line": 23,
+      "sha256": "1159c450e8b409f5e4122731420f71ea1ec62407cf0193da2924377b76edb15a",
+      "scope": "LegacyRuntime",
+      "category": "historical-ledger",
+      "reason": "Historical evidence ledger/section the task requires byte-identical; the old path names are the recorded facts."
+    },
+    {
+      "path": "xs_work/raffle_experiments.md",
+      "line": 24,
+      "sha256": "7c9266ec4b52a8607ed2101a3e7c771350db55ee1b94c70c9a18279c73a93abc",
+      "scope": "LegacyRuntime",
+      "category": "historical-ledger",
+      "reason": "Historical evidence ledger/section the task requires byte-identical; the old path names are the recorded facts."
+    },
+    {
+      "path": "xs_work/raffle_experiments.md",
+      "line": 25,
+      "sha256": "f9e000ba9cd1335a487bdd45f33cb4be12b93677695c8d882fc066d0c4fc20c0",
+      "scope": "LegacyRuntime",
+      "category": "historical-ledger",
+      "reason": "Historical evidence ledger/section the task requires byte-identical; the old path names are the recorded facts."
+    },
+    {
+      "path": "xs_work/raffle_experiments.md",
+      "line": 26,
+      "sha256": "e22e2c58a7f87b5cd3e8b00fa314187030cc70d902c2b496deffe2079389307a",
+      "scope": "LegacyRuntime",
+      "category": "historical-ledger",
+      "reason": "Historical evidence ledger/section the task requires byte-identical; the old path names are the recorded facts."
+    },
+    {
+      "path": "xs_work/raffle_experiments.md",
+      "line": 27,
+      "sha256": "6eab4b810b58f322d69c11797e7baf4fca0b42c77474353da4ad87405710b516",
+      "scope": "LegacyRuntime",
+      "category": "historical-ledger",
+      "reason": "Historical evidence ledger/section the task requires byte-identical; the old path names are the recorded facts."
+    },
+    {
+      "path": "xs_work/raffle_experiments.md",
+      "line": 28,
+      "sha256": "30d5c214b9d9dd139f9f2e4292192fa5576d4468fb3e0da5eca3b4f0e6008113",
+      "scope": "LegacyRuntime",
+      "category": "historical-ledger",
+      "reason": "Historical evidence ledger/section the task requires byte-identical; the old path names are the recorded facts."
+    },
+    {
+      "path": "xs_work/run3.sh",
+      "line": 2,
+      "sha256": "414b854102b067eeaa31c4bd15be6be7173dd3fda9a8f7e668bcc77b16b53412",
+      "scope": "LegacyRuntime",
+      "category": "research-tooling",
+      "reason": "Non-gateway research/packaging tooling outside migration scope per non-goals."
+    },
+    {
+      "path": "xs_work/server-net/MIGRATION_PY_TO_CS.md",
+      "line": 37,
+      "sha256": "03c577f194ab87e3661339405b1e9c86bebbbad57b994ab3309a916dacf06827",
+      "scope": "LegacyRuntime",
+      "category": "migration-contract",
+      "reason": "The required .py -> .cs mapping table itself; naming the old paths is the deliverable, not a live command."
+    },
+    {
+      "path": "xs_work/server-net/MIGRATION_PY_TO_CS.md",
+      "line": 41,
+      "sha256": "e315de4b89ebee9ac95394abd0504b0b1cf144005606441533330f58fa9e7008",
+      "scope": "LegacyRuntime",
+      "category": "migration-contract",
+      "reason": "The required .py -> .cs mapping table itself; naming the old paths is the deliverable, not a live command."
+    },
+    {
+      "path": "xs_work/server-net/MIGRATION_PY_TO_CS.md",
+      "line": 46,
+      "sha256": "4c61862564a9fc366e69df6b53a0c4d4aea84f57ce0f9c79730196046af6c0bb",
+      "scope": "LegacyRuntime",
+      "category": "migration-contract",
+      "reason": "The required .py -> .cs mapping table itself; naming the old paths is the deliverable, not a live command."
+    },
+    {
+      "path": "xs_work/server-net/tools/diff/diff_run.ps1",
+      "line": 10,
+      "sha256": "4e2181f95d7ba74840e07497791b15f2df5d57265bbed2223786a9f12c6f042c",
+      "scope": "LegacyRuntime",
+      "category": "oracle-harness",
+      "reason": "Equivalence harness: it must invoke the frozen venv interpreter to generate/compare golden vectors or assert absence of old behaviour."
+    },
+    {
+      "path": "xs_work/server-net/tools/diff/diff_run.ps1",
+      "line": 111,
+      "sha256": "2db427dc129584ccc538d68a0d252d73e62fa69d402b2bfeef2a90392a8aacf4",
+      "scope": "LegacyRuntime",
+      "category": "oracle-harness",
+      "reason": "Equivalence harness: it must invoke the frozen venv interpreter to generate/compare golden vectors or assert absence of old behaviour."
+    },
+    {
+      "path": "xs_work/server-net/tools/docs_check.ps1",
+      "line": 6,
+      "sha256": "199864e0061b2f53e34ae63b014518f41db32b5c9ac57ffb3352a6d22d0d1169",
+      "scope": "LegacyRuntime",
+      "category": "oracle-harness",
+      "reason": "Equivalence harness: it must invoke the frozen venv interpreter to generate/compare golden vectors or assert absence of old behaviour."
+    },
+    {
+      "path": "xs_work/server-net/tools/docs_check.ps1",
+      "line": 156,
+      "sha256": "87d82e10f44e0fd1837e43a3f68a80096334cf3cc35da078dda101c63d6f4922",
+      "scope": "LegacyRuntime",
+      "category": "oracle-harness",
+      "reason": "Equivalence harness: it must invoke the frozen venv interpreter to generate/compare golden vectors or assert absence of old behaviour."
+    },
+    {
+      "path": "xs_work/server-net/tools/docs_check.ps1",
+      "line": 177,
+      "sha256": "655d03ca47c8120c374abcb1fda66999c790f6b18d162c259e458e4d5086eb10",
+      "scope": "LegacyRuntime",
+      "category": "oracle-harness",
+      "reason": "Equivalence harness: it must invoke the frozen venv interpreter to generate/compare golden vectors or assert absence of old behaviour."
+    },
+    {
+      "path": "xs_work/server-net/tools/verify_g1.ps1",
+      "line": 13,
+      "sha256": "46ebaae2a3af843425924ce14cac9f07f80138e049a4133701ffb455f67999f9",
+      "scope": "LegacyRuntime",
+      "category": "oracle-harness",
+      "reason": "Equivalence harness: it must invoke the frozen venv interpreter to generate/compare golden vectors or assert absence of old behaviour."
+    },
+    {
+      "path": "xs_work/server-net/tools/verify_g2.ps1",
+      "line": 13,
+      "sha256": "46ebaae2a3af843425924ce14cac9f07f80138e049a4133701ffb455f67999f9",
+      "scope": "LegacyRuntime",
+      "category": "oracle-harness",
+      "reason": "Equivalence harness: it must invoke the frozen venv interpreter to generate/compare golden vectors or assert absence of old behaviour."
+    },
+    {
+      "path": "xs_work/server-net/tools/verify_g3.ps1",
+      "line": 14,
+      "sha256": "6bdfb59c51336bd2ed6b45a9a035241510fd1101d315acba6208ef4e44800502",
+      "scope": "LegacyRuntime",
+      "category": "oracle-harness",
+      "reason": "Equivalence harness: it must invoke the frozen venv interpreter to generate/compare golden vectors or assert absence of old behaviour."
+    },
+    {
+      "path": "xs_work/server-net/tools/verify_g5.ps1",
+      "line": 44,
+      "sha256": "04dea6b9dee890788d556692b5d3ed76e435f6f30bd9ab98aa96cd770e4608e4",
+      "scope": "LegacyRuntime",
+      "category": "oracle-harness",
+      "reason": "Equivalence harness: it must invoke the frozen venv interpreter to generate/compare golden vectors or assert absence of old behaviour."
+    },
+    {
+      "path": "xs_work/server/helper.sh",
+      "line": 4,
+      "sha256": "349893e9d09a3c3ce8b8813bce04bbc0318779c920a24b9afeadd3c923615457",
+      "scope": "LegacyRuntime",
+      "category": "contract-mandated",
+      "reason": "Task explicitly requires PYTHON / DSH_PYTHON to remain for image analysis; the launch path is C#."
+    },
+    {
+      "path": "xs_work/server/helper.sh",
+      "line": 5,
+      "sha256": "d9f14819601c215a605501ebd6fa5b7c443bf6ee3d8d846495d1d02a29d8b78b",
+      "scope": "LegacyRuntime",
+      "category": "contract-mandated",
+      "reason": "Task explicitly requires PYTHON / DSH_PYTHON to remain for image analysis; the launch path is C#."
+    }
+  ]
+}

@@ -1,0 +1,21 @@
+# BattleResult 广播的 msgId 区间：每次关卡结算时，对区间内每个 mid 发送同一条 body。
+#
+# 解析器先按半角逗号切分，再剥掉行内井号注释，最后按半角连字符识别区间。
+# 因此注释里禁止出现半角逗号、半角连字符和区间样式片段；下面只用中文标点。
+#
+# 原值 120 到 220 来自 oracle 的实机试凑，属于「盲发」：把同一条
+# 0a1a 加 guid 加 1001 的 body 灌进整段 mid 区间，能撞上未知的结算帧。
+# 已确认撞坏两处：
+#
+# 一、177 号 G_Clt_RaffleLog（field 1 是 repeated MSG_RaffleData，含 itemId 与 time 与 no），
+#     客户端会解析成一条乱码动员记录，污染记录页。
+#     证据：evidence/guide-audit/srvnet.log.snapshot.txt 第 4338 至 4340 行。
+#
+# 二、186 号是**关卡结算界面**的数据源（f1=guid，f3=结算条目，含掉落与经验）。
+#     盲发的 0a1a...1001 会把它覆盖成只有 guid 的空条目，
+#     结果就是「打完直接回章节界面，不弹结算界面」。
+#     证据：evidence/guide-audit/tutorial-settlement-ui.md
+#
+# 因此排除 176、177、186，其余保持原区间。
+# 这是相对冻结 oracle 的有据偏离，已在 MIGRATION_PY_TO_CS.md 登记。
+120-175,178-185,187-220
