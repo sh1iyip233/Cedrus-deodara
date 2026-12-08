@@ -33,9 +33,10 @@ public sealed record EnergyPurchaseDef(long Count, long PurchaseItem, long Price
 /// </summary>
 public static class TaskCfg
 {
-    /// <summary>FunctionType 常量：每日 / 每周 / 军旅成就 / 成就里程碑 / 战令 / 耀斑每日 / 耀斑每周。</summary>
+    /// <summary>FunctionType 常量：每日 / 每周 / 军旅成就 / 成就里程碑 / 战令 / 活动任务 / 耀斑每日 / 耀斑每周 / 耀斑关卡 / 耀斑成就 / 个人剧情活动。</summary>
     public const int FT_DAILY = 1, FT_WEEKLY = 2, FT_ACHIEVEMENT = 3, FT_ACHIEVEMENT_MILESTONE = 4,
-        FT_BATTLEPASS = 5, FT_FLARE_DAILY = 8, FT_FLARE_WEEKLY = 9;
+        FT_BATTLEPASS = 5, FT_ACTIVITY = 7, FT_FLARE_DAILY = 8, FT_FLARE_WEEKLY = 9,
+        FT_FLARE_LEVEL = 10, FT_FLARE_ACHIEVEMENT = 11, FT_STORY_ACTIVITY = 12;
 
     /// <summary>TaskRefreshType 常量：永久(成就) / 每日 / 每周。</summary>
     public const int RT_ACHIEVEMENT = 1, RT_DAILY = 2, RT_WEEKLY = 3;

@@ -1030,7 +1030,7 @@ public sealed class SessionHandler(ServerRuntime runtime)
                         var before136 = SnapshotUnlockedHeads();
                         var (taskType, activityId, taskTypes) = Messages.ParseTaskClaimAll(body);
                         log.Write($"  [task] claim-all type={taskType} activity={activityId} types={PyFormat.List(taskTypes)}");
-                        var reply136 = activityId != 0
+                        var reply136 = TaskProtocol.IsActivityClaimRequest(taskType, activityId, taskTypes)
                             ? ctx.Activities.ClaimActivityTasks(activityId, o.Save!=0)
                             : ctx.Tasks.ClaimAll(taskType, activityId, taskTypes, o.Save!=0);
                         await SendWithAvatarDiffAsync(before136, reply136);

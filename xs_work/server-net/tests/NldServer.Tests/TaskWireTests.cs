@@ -52,7 +52,8 @@ internal static class TaskWireTests
             ("W17 mid=40/136 vehicle 5034009, live counter 30001, milestone 5030001, and OpResult codes", VehicleAndAchievementCounterFlow),
             ("W18 mid=179 routes allowed client events and blocks unallowed events from EV=3", TaskEventCountWhitelistFlow),
             ("W19 mid=19/20/63 flare level EV=28 advances on enter without double counting on clear", EnterLevelTypeFlow),
-            ("W20 mid=20 kill_count_by_job advances EV=31 404306 and claims 5104306 BP exp", KillMonsterByJobWireFlow)
+            ("W20 mid=20 kill_count_by_job advances EV=31 404306 and claims 5104306 BP exp", KillMonsterByJobWireFlow),
+            ("W21 mid=136 ignores stale pooled activityId/taskType for achievement, daily, weekly, BP & flare claim-all", StalePooledClaimAllRoutingFlow)
         ];
     }
 
@@ -864,6 +865,67 @@ internal static class TaskWireTests
             var saved = runtime.State.Snapshot();
             Require(TaskState.Status(saved, 5104306) == TaskState.TS_CLAIMED && BattlePassService.Level(saved) == 3,
                 $"5104306 claim must grant 200 bp exp (lv 1->3), lv={BattlePassService.Level(saved)}");
+        }
+        finally { Cleanup(dir); }
+    }
+
+    /// <summary>
+    /// W21：回归真实客户端复用池化 <c>MSG_Clt_G_TaskClaimAll</c> 导致的残留字段问题：
+    /// 先领活动（<c>f1=7, f2=10004</c>）后，后续军旅成就（<c>f1=7/1/5, f2=10004, f3=[3,4]</c>）、
+    /// 每日（<c>f1=1, f2=10004</c>）、每周（<c>f1=2, f2=10004</c>）、战令（<c>f1=5, f2=10004</c>）、
+    /// 耀斑每日（<c>f1=8, f2=10004</c>）都必须正确走普通任务一键领取，而个人剧情活动（<c>f1=12, f2=60002</c>）
+    /// 与纯活动请求（<c>f1=7, f2=10004</c>）仍走活动任务领取。
+    /// </summary>
+    private static void StalePooledClaimAllRoutingFlow()
+    {
+        var dir = CreateArea(SeededState());
+        try
+        {
+            var clock = new MutableClock(DateTimeOffset.Parse("2026-11-21T14:45:00+08:00"));
+            var runtime = CreateRuntime(dir, clock);
+            runtime.State.Mutate(d =>
+            {
+                TaskService.Activate(d, clock.UtcNow);
+                var st = TaskState.StatusMap(d, create: true);
+                st["5221001"] = TaskState.TS_DONE; // 活动 10004 七日挑战
+                st["5031004"] = TaskState.TS_DONE; // 军旅成就 (FT=3)
+                st["5030001"] = TaskState.TS_DONE; // 成就里程碑 (FT=4)
+                st["5010001"] = TaskState.TS_DONE; // 每日任务 (FT=1)
+                st["5020001"] = TaskState.TS_DONE; // 每周任务 (FT=2)
+                st["5104101"] = TaskState.TS_DONE; // 战令任务 (FT=5, 40004 赛季)
+                st["5301101"] = TaskState.TS_DONE; // 耀斑每日 (FT=8)
+                st["5401101"] = TaskState.TS_DONE; // 个人剧情活动 60002 (FT=12)
+            }, true);
+
+            // 1) 先通过活动一键领取（f1=7, f2=10004）领完七日挑战，模拟客户端池化对象写入 activityId=10004。
+            var actFrames = Run(runtime, (136, Wire.Cat(Wire.Vi(1, TaskCfg.FT_ACTIVITY), Wire.Vi(2, 10004))));
+            Require(Messages.Number(Messages.ParsePairs(actFrames[^1].Body), 2) == 0, "activity 10004 claim-all must succeed");
+
+            // 2) 军旅成就一键领取：客户端只改 f3=[3,4]，保留残留 f1=7 与 f2=10004。
+            var achFrames = Run(runtime, (136, Wire.Cat(
+                Wire.Vi(1, TaskCfg.FT_ACTIVITY),
+                Wire.Vi(2, 10004),
+                Wire.Ld(3, Wire.Pack([3UL, 4UL])))));
+            Require(Messages.Number(Messages.ParsePairs(achFrames[^1].Body), 2) == 0,
+                $"achievement claim-all with stale f1=7/f2=10004 must succeed, rc={Messages.Number(Messages.ParsePairs(achFrames[^1].Body), 2)}");
+
+            // 3) 每日 / 每周 / 战令 / 耀斑每日一键领取：客户端改 f1 并清空 f3，保留残留 f2=10004。
+            foreach (var ft in new[] { TaskCfg.FT_DAILY, TaskCfg.FT_WEEKLY, TaskCfg.FT_BATTLEPASS, TaskCfg.FT_FLARE_DAILY })
+            {
+                var frames = Run(runtime, (136, Wire.Cat(Wire.Vi(1, (ulong)ft), Wire.Vi(2, 10004))));
+                var rc = Messages.Number(Messages.ParsePairs(frames[^1].Body), 2);
+                Require(rc == 0, $"claim-all ft={ft} with stale activityId=10004 must succeed, rc={rc}");
+            }
+
+            // 4) 个人剧情活动一键领取：f1=12 (FT_STORY_ACTIVITY), f2=60002, f3=[] 必须路由到活动领奖。
+            var storyFrames = Run(runtime, (136, Wire.Cat(Wire.Vi(1, TaskCfg.FT_STORY_ACTIVITY), Wire.Vi(2, 60002))));
+            Require(Messages.Number(Messages.ParsePairs(storyFrames[^1].Body), 2) == 0,
+                "story activity 60002 claim-all (f1=12, f2=60002) must succeed");
+
+            var saved = runtime.State.Snapshot();
+            foreach (var tid in new[] { 5221001L, 5031004L, 5030001L, 5010001L, 5020001L, 5104101L, 5301101L, 5401101L })
+                Require(TaskState.Status(saved, tid) == TaskState.TS_CLAIMED,
+                    $"task {tid} must be TS_CLAIMED, got {TaskState.Status(saved, tid)}");
         }
         finally { Cleanup(dir); }
     }

@@ -62,6 +62,21 @@ public sealed class TaskProtocol
     }
 
     /// <summary>
+    /// 判断 <c>mid=136 Clt_G_TaskClaimAll</c> 是否应路由到活动任务一键领取。
+    /// <para>
+    /// 客户端通过对象池复用同一个 <c>MSG_Clt_G_TaskClaimAll</c> 实例：
+    /// <c>NetHelper.ClaimActivityTaskReward(taskType, activityId)</c> 写入 <c>f1=7/12</c>、<c>f2=activityId</c> 并清空 <c>f3</c>；
+    /// <c>NetHelper.ClaimTaskRewards(taskType)</c> 只写 <c>f1=1/2/5/8..11</c> 并清空 <c>f3</c>，不会清零残留的 <c>f2</c>；
+    /// <c>NetHelper.ClaimTaskRewrdsByMultipleType(list)</c> 只覆写非空 <c>f3</c>（如军旅成就 <c>[3,4]</c>），不会清零残留的 <c>f1</c> 与 <c>f2</c>。
+    /// 因此仅当 <c>activityId != 0</c>、<c>taskTypes</c> 为空且 <c>taskType</c> 为活动类型（<c>0/7/12</c>）时才视为活动领奖。
+    /// </para>
+    /// </summary>
+    public static bool IsActivityClaimRequest(long taskType, long activityId, IReadOnlyList<long> taskTypes) =>
+        activityId != 0
+        && taskTypes.Count == 0
+        && taskType is 0 or TaskCfg.FT_ACTIVITY or TaskCfg.FT_STORY_ACTIVITY;
+
+    /// <summary>
     /// <c>mid=136 Clt_G_TaskClaimAll</c>：按类型一键领取。
     /// <paramref name="taskTypes"/> 为空时退化为 <paramref name="taskType"/>，
     /// 再为空则领全部四类任务。
@@ -75,8 +90,9 @@ public sealed class TaskProtocol
             var syncTracker = new TaskTracker();
             var sync = EnsureFresh(data, syncTracker);
 
-            // 七日挑战（activity_id=10004）走活动领奖而不是任务领奖。
-            if (activityId == ACTIVITY_SEVEN_DAY) return ClaimSevenDay(data, 136, sync, syncTracker);
+            // 七日挑战（activity_id=10004）仅在确实是活动领奖请求时走活动领奖，避免客户端复用池化消息导致残留 activityId 误劫持普通任务。
+            if (IsActivityClaimRequest(taskType, activityId, taskTypes) && activityId == ACTIVITY_SEVEN_DAY)
+                return ClaimSevenDay(data, 136, sync, syncTracker);
 
             var wanted = taskTypes.Count > 0 ? taskTypes : taskType != 0 ? [taskType] : [];
             var types = wanted.Select(x => (int)x).ToArray();
