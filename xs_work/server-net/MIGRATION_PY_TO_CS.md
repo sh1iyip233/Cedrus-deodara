@@ -124,7 +124,7 @@ JSON 采用保序映射，1 空格缩进、中文原样、无尾换行；Windows
 ### 周期口径
 
 跨天以 `globalconfig.DailyChangeHour = 5` 为准，即 **UTC+8 05:00**；跨周为周一 05:00。
-该判断在 `Domain/GameClock.cs` 独立实现，**不复用** `DailySignService` 的 **06:00** 签到口径（`S1` 测试同时断言两者）。
+任务和每日累计签到都使用 `Domain/GameClock.cs` 的 **UTC+8 05:00** 游戏日。签到把时间写为当日 05:00，和客户端的今日签到判定一致。
 
 跨日/跨周时，上一周期「已达标未领」的常规奖励会经 `MailStore.AddSystemMail`
 以 `MailID 3000001`（日）/ `3000002`（周）补发，随后清零该周期的任务状态、计数、
@@ -172,7 +172,7 @@ JSON 采用保序映射，1 空格缩进、中文原样、无尾换行；Windows
 |---|---|
 | `Domain/TaskData.cs` | 机器生成的配置表（544 任务 / 274 计数 / 3491 奖励行 / 350 战令奖励 …） |
 | `Domain/TaskCfg.cs` | 解析上述表 + 事件与判定常量 + 索引 |
-| `Domain/GameClock.cs` | `05:00 UTC+8` 换日 / 周一换周（独立于签到的 06:00） |
+| `Domain/GameClock.cs` | 任务和签到的 `05:00 UTC+8` 换日，以及周一换周 |
 | `Domain/TaskState.cs` | 惰性存档字段读写（`taskDay`/`taskStatus`/`taskCounts`/`medalPos` …） |
 | `Domain/TaskTracker.cs` | 玩法事件 → 计数 id 的路由 |
 | `Domain/TaskEvaluator.cs` | `CheckType` 0..24 的达标判定 |
