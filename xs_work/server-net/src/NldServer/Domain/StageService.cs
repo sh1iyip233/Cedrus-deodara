@@ -91,7 +91,8 @@ public static class StageService
         DateTimeOffset utcNow,
         long nowSec,
         out int opResult,
-        out bool periodChanged)
+        out bool periodChanged,
+        ActivityService? activities = null)
     {
         periodChanged = StageState.EnsurePeriodSynced(data, utcNow);
         opResult = Consts.OP_OK;
@@ -111,14 +112,10 @@ public static class StageService
 
         if (lv.ChapterId > 0 && StageData.TryGetChapter(lv.ChapterId, out var ch))
         {
-            if (lv.TimeAfterActivity > 0 && ch.ActivityId > 0)
+            if (!IsChapterActivityOpen(data, lv, ch, nowSec, activities))
             {
-                var actStart = ActivityState.GetStartTime(data, ch.ActivityId);
-                if (actStart > 0 && nowSec < checked(actStart + lv.TimeAfterActivity))
-                {
-                    opResult = Consts.OP_LEVEL_NOT_OPEN;
-                    return false;
-                }
+                opResult = Consts.OP_LEVEL_NOT_OPEN;
+                return false;
             }
             if (!IsChapterOpenToday(ch, utcNow))
             {
@@ -158,7 +155,8 @@ public static class StageService
         long count,
         DateTimeOffset utcNow,
         out int opResult,
-        out bool periodChanged)
+        out bool periodChanged,
+        ActivityService? activities = null)
     {
         periodChanged = StageState.EnsurePeriodSynced(data, utcNow);
         opResult = Consts.OP_OK;
@@ -182,6 +180,11 @@ public static class StageService
         {
             if (lv.ChapterId > 0 && StageData.TryGetChapter(lv.ChapterId, out var ch))
             {
+                if (!IsChapterActivityOpen(data, lv, ch, utcNow.ToUnixTimeSeconds(), activities))
+                {
+                    opResult = Consts.OP_LEVEL_NOT_OPEN;
+                    return false;
+                }
                 if (!IsChapterOpenToday(ch, utcNow))
                 {
                     opResult = Consts.OP_LEVEL_WEEKLY_CHAPTER_NOT_OPEN;
@@ -201,6 +204,20 @@ public static class StageService
         }
 
         return true;
+    }
+
+    private static bool IsChapterActivityOpen(OrderedMap data, StageData.LevelDef level, StageData.ChapterDef chapter,
+        long nowSec, ActivityService? activities)
+    {
+        var ids = ActivityData.StageActivityIds(level.Id, chapter);
+        if (ids.Count == 0) return true;
+        foreach (var id in ids)
+        {
+            if (activities is not null && !activities.IsActivityRunning(data, id, nowSec)) continue;
+            var start = activities?.GetActivityStartTime(data, id) ?? ActivityState.GetStartTime(data, id);
+            if (level.TimeAfterActivity <= 0 || start <= 0 || nowSec - start >= level.TimeAfterActivity) return true;
+        }
+        return false;
     }
 
     /// <summary>校验训练关进关（<c>mid=159</c>）的关卡存在性、前置解锁及已保存训练编队合法性。</summary>

@@ -194,6 +194,8 @@ public sealed partial class LegionService
                 return Fail(92, Consts.OP_LEGION_BATTLE_NOT_SIGNUP, $"[legion-battle] enter legion={lg.Id} not signed up");
 
             var bf = GetOrCreateBattlefieldLocked(lg);
+            if (IsBattlefieldExpired(bf, _clock.UnixSeconds))
+                return Fail(92, Consts.OP_LEGION_BATTLE_NOT_START, "[legion-battle] enter after battlefield deadline");
             bf.Viewers.Add(actorId);
 
             var (legA, legB) = BuildBattlefieldLegionsLocked(bf);
@@ -217,7 +219,8 @@ public sealed partial class LegionService
     {
         lock (_gate)
         {
-            if (!TryResolveBattleLegionLocked(actorId, out var lg) || !_battlefieldsByLegion.TryGetValue(lg.Id, out var bf))
+            if (!TryResolveBattleLegionLocked(actorId, out var lg) || !_battlefieldsByLegion.TryGetValue(lg.Id, out var bf)
+                || IsBattlefieldExpired(bf, _clock.UnixSeconds))
                 return Fail(99, Consts.OP_LEGION_BATTLE_NOT_START, "[legion-battle] enter_ok no active battlefield");
 
             bf.Viewers.Add(actorId);
@@ -253,12 +256,29 @@ public sealed partial class LegionService
 
         lock (_gate)
         {
-            if (!TryResolveBattleLegionLocked(actorId, out var lg) || !_battlefieldsByLegion.TryGetValue(lg.Id, out var bf) || bf.Finished)
+            var nowSec = _clock.UnixSeconds;
+            if (!TryResolveBattleLegionLocked(actorId, out var lg) || !_battlefieldsByLegion.TryGetValue(lg.Id, out var bf)
+                || bf.Finished || IsBattlefieldExpired(bf, nowSec))
                 return Fail(100, Consts.OP_LEGION_BATTLE_NOT_START, "[legion-battle] command no active battlefield");
             if (!bf.Actors.TryGetValue(actorId, out var actor))
                 return Fail(100, Consts.OP_LEGION_BATTLE_MEMBER_NOT_EXIST, $"[legion-battle] command actor={actorId} not on battlefield");
 
-            var nowSec = _clock.UnixSeconds;
+            BattlefieldBuildingState? building = null;
+            BattlefieldActorState? target = null;
+            if (req.Command == 4)
+            {
+                building = bf.Buildings.FirstOrDefault(b => b.Nx == req.Nx && b.Nz == req.Nz);
+                if (building is null)
+                    return Fail(100, Consts.OP_LEGION_BATTLE_TARGET_POS_INVALID, "[legion-battle] occupy requires a building");
+            }
+            else if (req.Command == 3)
+            {
+                target = req.TargetActorId > 0 ? bf.Actors.GetValueOrDefault(req.TargetActorId)
+                    : bf.Actors.Values.FirstOrDefault(a => a.Camp != actor.Camp && a.HpCurrent > 0);
+                if (target is null || target.Camp == actor.Camp || target.HpCurrent <= 0)
+                    return Fail(100, Consts.OP_LEGION_BATTLE_TARGET_ACTOR_INVALID, "[legion-battle] attack no valid enemy");
+            }
+
             if (actor.HpCurrent <= 0)
             {
                 if (nowSec >= actor.ReliveTime)
@@ -285,29 +305,20 @@ public sealed partial class LegionService
             var pathZ = new[] { startZ, (long)req.Nz };
             broadcast.Add(new(104, Messages.BuildMid104BattlefieldActorCommand(actor.ActorId, actor.Command, actor.Wx, actor.Wz, pathX, pathZ, actor.ReliveTime)));
 
-            if (req.Command == 4) // Occupy
+            if (building is not null)
             {
-                var building = bf.Buildings.FirstOrDefault(b => b.Nx == req.Nx && b.Nz == req.Nz)
-                    ?? bf.Buildings.OrderBy(b => Math.Abs(b.Nx - req.Nx) + Math.Abs(b.Nz - req.Nz)).FirstOrDefault();
-                if (building is not null)
+                if (!building.Actors.Contains(actor.ActorId)) building.Actors.Add(actor.ActorId);
+                if (building.Camp != actor.Camp)
                 {
-                    if (!building.Actors.Contains(actor.ActorId)) building.Actors.Add(actor.ActorId);
                     building.Camp = actor.Camp;
                     var gain = building.BuildingId == 1000 ? 300L : 100L;
                     AddCampScore(bf, actor, gain, nowSec);
-                    broadcast.Add(new(109, Messages.BuildMid109BuildingUpdate(building.Index, building.Camp, building.Actors.Count, building.Actors.Count, building.Actors.ToArray())));
                     broadcast.Add(new(139, Messages.BuildMid139BuildingScore(actor.Camp, building.Nx, building.Nz, gain)));
                 }
+                broadcast.Add(new(109, Messages.BuildMid109BuildingUpdate(building.Index, building.Camp, building.Actors.Count, building.Actors.Count, building.Actors.ToArray())));
             }
-            else if (req.Command == 3) // Attack
+            else if (target is not null)
             {
-                BattlefieldActorState? target = null;
-                if (req.TargetActorId > 0 && bf.Actors.TryGetValue(req.TargetActorId, out var explicitTarget) && explicitTarget.Camp != actor.Camp)
-                    target = explicitTarget;
-                target ??= bf.Actors.Values.FirstOrDefault(a => a.Camp != actor.Camp && a.HpCurrent > 0);
-                if (target is null)
-                    return Fail(100, Consts.OP_LEGION_BATTLE_TARGET_ACTOR_INVALID, "[legion-battle] attack no valid enemy");
-
                 var combatId = bf.NextCombatId++;
                 var atkDmg = Math.Max(500L, actor.Attack * 2 - target.Defence / 2);
                 var defDmg = Math.Max(200L, target.Attack - actor.Defence / 2);
@@ -380,7 +391,7 @@ public sealed partial class LegionService
                 return Fail(107, Consts.OP_LEGION_NO_JOINED, "[legion-battle] captain_order not in legion");
             if (!HasOfficerPermissionLocked(lg, actorId))
                 return Fail(107, Consts.OP_LEGION_POSITION_MISMATCH, "[legion-battle] captain_order no permission");
-            if (!_battlefieldsByLegion.TryGetValue(lg.Id, out var bf))
+            if (!_battlefieldsByLegion.TryGetValue(lg.Id, out var bf) || IsBattlefieldExpired(bf, _clock.UnixSeconds))
                 return Fail(107, Consts.OP_LEGION_BATTLE_NOT_START, "[legion-battle] captain_order no battlefield");
 
             var camp = bf.LegionBId == lg.Id ? 2 : 1;
@@ -569,6 +580,27 @@ public sealed partial class LegionService
         actor.ScoreTime = nowSec;
         if (actor.Camp == 1) { bf.ScoreA += gain; bf.ScoreTimeA = nowSec; }
         else { bf.ScoreB += gain; bf.ScoreTimeB = nowSec; }
+    }
+
+    private static bool IsBattlefieldExpired(BattlefieldInstance battle, long nowSec) => nowSec - battle.StartTime >= battle.TimeLength;
+
+    public RemotePush[] FinishExpiredBattlefields()
+    {
+        lock (_gate)
+        {
+            var nowSec = _clock.UnixSeconds;
+            var expired = _battlefieldsByLegion.Values.Distinct().Where(bf => IsBattlefieldExpired(bf, nowSec)).ToArray();
+            var pushes = new List<RemotePush>();
+            foreach (var battle in expired)
+            {
+                var winCamp = battle.ScoreA == battle.ScoreB ? 0 : battle.ScoreA > battle.ScoreB ? 1 : 2;
+                var frames = new List<GachaEngine.Message>();
+                FinishBattlefieldLocked(battle, winCamp, 1, nowSec, frames);
+                var payload = frames.ToArray();
+                pushes.AddRange(battle.Viewers.Select(actorId => new RemotePush(actorId, payload)));
+            }
+            return pushes.ToArray();
+        }
     }
 
     private void FinishBattlefieldLocked(BattlefieldInstance bf, int winCamp, int prizeType, long nowSec, List<GachaEngine.Message> broadcast)

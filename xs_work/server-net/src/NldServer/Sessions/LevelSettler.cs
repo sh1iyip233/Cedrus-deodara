@@ -245,15 +245,13 @@ public sealed class LevelSettler(ServerRuntime runtime)
     /// <c>FristRewardID</c> 首通奖励，重复通关不再发，避免刷。
     /// </para>
     /// </summary>
-    public async Task SettleTrainingAsync(SessionWriter writer, bool ok, long[] stars, string guid, byte[] echo, PlayerContext? ctx = null)
+    public async Task SettleTrainingAsync(SessionWriter writer, bool ok, long[] stars, long enteredLevelId, PlayerContext? ctx = null)
     {
         var target = ctx ?? runtime.DefaultContext;
         var frames = StateAccess.Run(() =>
         {
             var data = target.State.Data; var o = runtime.Options; var log = runtime.Log;
-            var guidParts = guid.Split('_');
-            var parsedLevel = guidParts.Length >= 2 && long.TryParse(guidParts[1], CultureInfo.InvariantCulture, out var parsedId) ? parsedId : 0L;
-            var levelId = parsedLevel != 0 ? parsedLevel : data.Int("lastEnterId");
+            var levelId = enteredLevelId != 0 ? enteredLevelId : data.Int("lastEnterId");
             var batch = new List<GachaEngine.Message>();
             TutorialReward.GrantResult? grant = null;
             StageService.StageDropPlan? dropPlan = null;
@@ -350,7 +348,6 @@ public sealed class LevelSettler(ServerRuntime runtime)
                     dayPassCount: o.TutorialReward != 0 ? id => StageState.LevelDayCount(data, id) : null,
                     sweepDayPassCount: o.TutorialReward != 0 ? id => StageState.LevelSweepDayCount(data, id) : null)));
             batch.Add(new(10, Wire.Vi(1, 160)));
-            _ = echo; _ = guid;
             return batch;
         });
         await writer.SendManyAsync(frames);
@@ -377,7 +374,7 @@ public sealed class LevelSettler(ServerRuntime runtime)
     private List<GachaEngine.Message> BuildExitRejectFrames(OrderedMap data,Options o,string mode,long level,long guidTs,string? clientGuid,byte[]? echo,int opResult)
     {
         var batch=new List<GachaEngine.Message> { new(10,Wire.Cat(Wire.Vi(1,20),Wire.Vi(2,(ulong)opResult))) };
-        var mids=runtime.Hot.ReadBattleMids();
+        var mids=runtime.Hot.ReadSettlementBattleMids(runtime.Log,preserveReplay:o.TutorialReward==0);
         if(mids.Length>0)
         {
             var body=BattleResultBody(ResolveBattleGuid(data,o,level,guidTs,clientGuid),false);
@@ -592,7 +589,7 @@ public sealed class LevelSettler(ServerRuntime runtime)
                     runtime.Log.Write($"  [reward] level {level} -> mid=13 x1, mid=186 settle UI guid={settleGuid}");
                 }
             }
-            var mids=runtime.Hot.ReadBattleMids();
+            var mids=runtime.Hot.ReadSettlementBattleMids(runtime.Log,preserveReplay:o.TutorialReward==0);
             if(mids.Length>0)
             {
                 var body=BattleResultBody(ResolveBattleGuid(data,o,level,guidTs,clientGuid),ok);

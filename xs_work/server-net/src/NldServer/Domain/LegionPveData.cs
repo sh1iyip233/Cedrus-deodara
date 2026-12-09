@@ -35,5 +35,5 @@ public static class LegionPveData
     public static FrozenDictionary<long, MapDef> MapsById { get; } = Maps.ToFrozenDictionary(m => m.Id);
 
     public static bool IsValidChessman(MapDef map, long chessId) =>
-        chessId == 0 || map.AllowedChessIds.Contains((int)chessId);
+        chessId is >= 0 and <= int.MaxValue && map.AllowedChessIds.Contains((int)chessId);
 }

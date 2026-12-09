@@ -287,7 +287,10 @@ public static class ActivityData
     public static FrozenDictionary<long, ActivityGroupDef> Groups { get; } = ParseGroups();
     public static FrozenDictionary<long, ActivityScheduleDef> Schedules { get; } = ParseSchedules();
     public static FrozenDictionary<long, long> TaskToActivity { get; } = BuildTaskToActivity();
-    public static FrozenDictionary<long, long> LevelToActivity { get; } = BuildLevelToActivity();
+    public static FrozenDictionary<long, long[]> LevelToActivities { get; } = Levels.Values
+        .SelectMany(activity => activity.LevelIds.Select(levelId => (LevelId: levelId, ActivityId: activity.Id)))
+        .GroupBy(link => link.LevelId)
+        .ToFrozenDictionary(group => group.Key, group => group.Select(link => link.ActivityId).Distinct().Order().ToArray());
     public static FrozenDictionary<long, long> ChapterToActivity { get; } = BuildChapterToActivity();
     public static FrozenDictionary<long, long[]> GroupToActivities { get; } = Activities.Values.Where(a => a.GroupId > 0).GroupBy(a => a.GroupId).ToFrozenDictionary(g => g.Key, g => g.Select(x => x.Id).Order().ToArray());
 
@@ -383,13 +386,12 @@ public static class ActivityData
         return map.ToFrozenDictionary();
     }
 
-    private static FrozenDictionary<long, long> BuildLevelToActivity()
+    public static IReadOnlyList<long> StageActivityIds(long levelId, StageData.ChapterDef? chapter)
     {
-        var map = new Dictionary<long, long>();
-        foreach (var act in Levels.Values)
-            foreach (var lid in act.LevelIds)
-                map.TryAdd(lid, act.Id);
-        return map.ToFrozenDictionary();
+        if (LevelToActivities.TryGetValue(levelId, out var byLevel)) return byLevel;
+        if (chapter is null) return [];
+        if (chapter.ActivityId > 0) return [chapter.ActivityId];
+        return ChapterToActivity.TryGetValue(chapter.Id, out var byChapter) ? [byChapter] : [];
     }
 
     private static FrozenDictionary<long, long> BuildChapterToActivity()

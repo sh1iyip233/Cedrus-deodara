@@ -23,7 +23,7 @@ run.ps1 固定进程工作目录为 server-net。默认数据目录 `../server`�
 | battle_mids.txt | 每次结算热读；缺失/空配置回退 CLI 区间 |
 | raffle_variant.txt | 动员/记录请求热读；实验变量按原实现保留 |
 | frames_login.txt | S→C 标记与下一行 hex 的双行回放格式，启动加载 |
-| level_ids.txt | 从 capture-dir 读取，不依赖遗留源码目录位置 |
+| level_ids.txt | 历史回放关卡清单。正常模式使用 `StageData` 的真实关卡 ID，历史清单用于识别旧存档误写的任务 ID。 |
 | sbox_init.json | 256 项握手 S-box，启动读取 |
 
 仓库中的模拟器联调入口为 `server-net/start.bat` 和 `scripts/start_private_server.ps1`。启动脚本会检查模拟器在线状态、ADB 转发和设备端重定向，再启动本地网关。若模拟器的 ADB 安装在其他目录，可用 PowerShell 参数 `-AdbPath` 指定。`-NoApp` 跳过启动游戏，`-Announce` 保留旧调用兼容，邮件内容由 `mails.json` 管理。停止入口为 `scripts/stop_private_server.ps1`，按 32011 监听进程停止网关并检查设备端转发清理结果。
@@ -263,9 +263,7 @@ Python 使用真实时钟；仅 C# 通过 IRequestClock 按观察到的每次抽
   现在只要存档已启用任务系统，登录时就用真实 `taskStatus`/`taskCounts` 重建整帧，
   各业务（互动、结算、扫荡、抽卡、改名、养成、邮件）也会推 `isAll=0` 的增量帧。
   oracle 存档（无任务键）仍原样回放，字节等价不变。
-  仍需注意：`capture/level_ids.txt` 的 173 个 id 与此**逐项相等**，它们其实是任务 id 而非关卡 id；
-  `--unlock` 与 `Mid18(full=true)` 仍会把它当关卡使用，向 `levels` 与 `mid=18` 混入不存在的关卡。
-  默认启动参数不含 `--unlock`，日常不受影响。
+  `capture/level_ids.txt` 的 173 个 ID 来自任务帧。正常模式下，`--unlock` 和全量 `mid=18` 使用 `StageData` 的关卡表，外加显式指定的扩展关卡。加载存档时会移除历史清单中确认属于任务的关卡条目。`--tutorial-reward 0` 保留历史回放行为。
   证据：`evidence/guide-audit/official-tutorial-capture-20261112.md`。
 - `logic[11]` 是**官服真实存在的第二槽位**（`2026-11-12` 实测校正）。此前的「实现副产物」结论错误：
   官服登录全量帧 `mid=15`（isAll=1）确实不含 id=11，但教程期间用**增量帧**下发

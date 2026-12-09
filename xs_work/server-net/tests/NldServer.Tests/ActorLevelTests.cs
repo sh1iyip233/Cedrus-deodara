@@ -531,10 +531,10 @@ internal static class ActorLevelTests
                 $"mid=19 with 15<20 stamina must fail {Consts.OP_LEVEL_ITEM_NOT_ENOUGH}, got [{string.Join(",", enterReject.Select(f => f.Mid))}]");
             Require(rt.State.Snapshot().Int("lastEnterId") == 0, "Rejected mid=19 must not mutate lastEnterId");
 
-            // Direct mid=20 victory with 15<20 stamina must reject 22004 and not pass level or consume items/tasks.
+            // The rejected entry never established a battle to settle.
             var exitReject = SendAfterLogin(rt, (20, ExitReq("17179171_100101_1", ok: true)));
-            Require(exitReject.Any(f => f.Mid == 10 && ParseOpResult(f.Body) is { MsgId: 20, Result: Consts.OP_LEVEL_ITEM_NOT_ENOUGH }),
-                $"Direct mid=20 victory with insufficient stamina must fail {Consts.OP_LEVEL_ITEM_NOT_ENOUGH}");
+            Require(exitReject.Any(f => f.Mid == 10 && ParseOpResult(f.Body) is { MsgId: 20, Result: Consts.OP_LEVEL_EXIT_INVALID }),
+                "Direct mid=20 victory after refused entry must reject the settlement");
             var snapReject = rt.State.Snapshot();
             Require(!snapReject.Map("levels").ContainsKey("100101")
                 && Stamina(snapReject) == 15
@@ -553,7 +553,12 @@ internal static class ActorLevelTests
             Require(!retreatFrames.Any(f => f.Mid == 12) && Stamina(rt.State.Snapshot()) == 200,
                 "Retreat (ok=false) must not deduct stamina");
 
-            var clearFrames = SendAfterLogin(rt, (20, ExitReq("17179171_100101_3", ok: true)));
+            var clearFrames = SendAfterLogin(rt,
+                (19, Wire.Vi(1, 100101)),
+                (20, ExitReq("17179171_100101_3", ok: true)),
+                (20, ExitReq("17179171_100101_3", ok: true)));
+            Require(clearFrames.Any(f => f.Mid == 10 && ParseOpResult(f.Body) is { MsgId: 20, Result: Consts.OP_LEVEL_EXIT_INVALID }),
+                "Duplicate exit must be rejected after the battle has been settled");
             var clearMid12 = Messages.ParseMid12(clearFrames.First(f => f.Mid == 12).Body).Map("items");
             Require(J.Int(clearMid12.List("4")[0]) == 180, "Normal battle clear must emit mid=12 with stamina 180");
             Require(clearFrames.Any(f => f.Mid == 16), "Normal battle clear stamina deduction must emit mid=16");

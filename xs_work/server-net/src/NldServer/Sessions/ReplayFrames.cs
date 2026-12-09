@@ -15,6 +15,7 @@ public sealed class ReplayFrames
     public byte[] PvpBody { get; }
     public long[] LevelIds { get; }
     public long[] ExtraIds { get; }
+    private readonly long[] _legacyLevelIds;
     public List<long> LogicOrder { get; } = [];
     public static int Mid(byte[] frame) => frame.Length >= 2 ? BinaryPrimitives.ReadUInt16LittleEndian(frame) : frame[0];
     public ReplayFrames(Options options)
@@ -30,7 +31,8 @@ public sealed class ReplayFrames
         State = All.Skip(start).ToArray(); MailBody = All.FirstOrDefault(f => Mid(f) == 33)?[2..] ?? [];
         PvpBody = All.FirstOrDefault(f => Mid(f) == 51)?[2..] ?? [];
         var idsPath = Path.Combine(options.CaptureDir, "level_ids.txt");
-        LevelIds = File.Exists(idsPath) ? File.ReadAllText(idsPath).Trim().Split(',').Where(s => s.Trim().Length > 0).Select(s => long.Parse(s, CultureInfo.InvariantCulture)).ToArray() : [];
+        _legacyLevelIds = File.Exists(idsPath) ? File.ReadAllText(idsPath).Trim().Split(',').Where(s => s.Trim().Length > 0).Select(s => long.Parse(s, CultureInfo.InvariantCulture)).ToArray() : [];
+        LevelIds = options.TutorialReward != 0 ? StageData.Levels.Keys.Order().ToArray() : _legacyLevelIds;
         var extra = ParseRanges(options.ExtraLevels).ToList();
         if (options.LevelChapters > 0)
         { for (var ch = 0; ch < options.LevelChapters; ch++) for (var lv = 1; lv <= options.LevelPerChapter; lv++) extra.Add(100000 + ch * 100 + lv); extra = extra.Distinct().Order().ToList(); }
@@ -74,6 +76,7 @@ public sealed class ReplayFrames
         sprops["10"] = account.AccountKey;
         if (account.Mail.Length > 0) sprops[PlayerState.Key(Consts.PROP_MAIL)] = account.Mail;
         if (account.LastIp.Length > 0) sprops[PlayerState.Key(Consts.PROP_IP)] = account.LastIp;
+        if (options.Save != 0 && options.TutorialReward != 0) ApplyLevelUnlocks(data, options);
         if (options.Save != 0) state.SaveUnderLock();
         log.Write($"[account] seeded actor={account.ActorId} key={account.AccountKey}");
     }
@@ -120,15 +123,7 @@ public sealed class ReplayFrames
                 }
                 state.SaveUnderLock(); log.Write($"[save] reset-stars: cleared stars on {n} levels (passed kept)");
             }
-            if (options.Unlock != 0) foreach (var id in LevelIds.Concat(ExtraIds))
-            {
-                var key = PlayerState.Key(id); var rec = data.Map("levels").Get(key) as List<object?> ?? [0L,new List<object?>(),new List<object?>(),0L,0L,0L];
-                var existingStars = rec[1] as List<object?> ?? [];
-                var starsList = options.UnlockStar != 0
-                    ? Enumerable.Repeat<object?>(1L, 3).ToList()
-                    : (existingStars.Any(J.Truth) ? existingStars.ToList() : Enumerable.Repeat<object?>(0L, 3).ToList());
-                data.Map("levels")[key] = new List<object?> { 1L, starsList, new List<object?> { 1L }, rec[3], rec[4], rec[5] };
-            }
+            ApplyLevelUnlocks(data, options);
             state.SaveUnderLock();
             log.Write($"[save] props lv={data.Map("props").Get("8",0L)} avatar={data.Map("props").Get("13",0L)} levels={data.Map("levels").Count} items={data.Map("items").Count} guide={PyFormat.Value(data.Map("logic").Get("25"))}");
             if (First(15) is { } logic) foreach (var field in Wire.Walk(logic)) if (field.Number == 2 && field.Type == 2)
@@ -136,5 +131,27 @@ public sealed class ReplayFrames
             log.Write($"[save] logic order={LogicOrder.Count}");
         });
         log.Write($"[unlock] LEVEL_IDS={LevelIds.Length} EXTRA={ExtraIds.Length} unlock={options.Unlock}");
+    }
+
+    private void ApplyLevelUnlocks(OrderedMap data, Options options)
+    {
+        var levels = data.Map("levels");
+        if (options.TutorialReward != 0)
+        {
+            foreach (var id in _legacyLevelIds)
+                if (TaskCfg.Tasks.ContainsKey(id) && !StageData.Levels.ContainsKey(id) && !ExtraIds.Contains(id))
+                    levels.Remove(PlayerState.Key(id));
+        }
+        if (options.Unlock == 0) return;
+        foreach (var id in LevelIds.Concat(ExtraIds))
+        {
+            var key = PlayerState.Key(id);
+            var rec = levels.Get(key) as List<object?> ?? [0L, new List<object?>(), new List<object?>(), 0L, 0L, 0L];
+            var existingStars = rec[1] as List<object?> ?? [];
+            var starsList = options.UnlockStar != 0
+                ? Enumerable.Repeat<object?>(1L, 3).ToList()
+                : existingStars.Any(J.Truth) ? existingStars.ToList() : Enumerable.Repeat<object?>(0L, 3).ToList();
+            levels[key] = new List<object?> { 1L, starsList, new List<object?> { 1L }, rec[3], rec[4], rec[5] };
+        }
     }
 }
