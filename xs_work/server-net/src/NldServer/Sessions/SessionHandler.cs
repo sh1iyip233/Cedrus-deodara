@@ -434,7 +434,8 @@ public sealed class SessionHandler(ServerRuntime runtime)
                                 catch(FormatException) { pfRc=Consts.OP_LEVEL_UNITS_DATA_ERROR; }
                             }
                             var battle=ctx.Battle;
-                            if(pfRc==Consts.OP_OK&&body.Length>0&&battle.ActiveLevelId>0&&!battle.IsTraining&&(!battle.SawFailTask||battle.SawSuccessTask))
+                            // The client also sends identical snapshots while the tutorial is paused for input.
+                            if(pfRc==Consts.OP_OK&&body.Length>0&&battle.ActiveLevelId>0&&!battle.IsTraining&&battle.SawSuccessTask)
                             {
                                 battleStuck=battleLast is not null&&body.AsSpan().SequenceEqual(battleLast)?battleStuck+1:0;
                                 battleLast=body;

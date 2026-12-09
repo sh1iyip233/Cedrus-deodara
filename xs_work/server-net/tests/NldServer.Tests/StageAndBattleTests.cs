@@ -447,9 +447,16 @@ internal static class StageAndBattleTests
                 $"Victory after FailTaskId without SuccessTaskId must fail {Consts.OP_LEVEL_TASK_DATA_ERROR}");
             Require(!TaskEvaluator.IsLevelPassed(rt.State.Snapshot(), 100101), "Rejected forged victory must not mark 100101 passed");
 
-            // 4) 保留 mid=151 冻结兜底：同一快照连续发送 4 帧（首帧 stuck=0，第 4 帧 stuck=3）自动触发兜底结算 [1,0,0]
+            // Paused tutorial battles send identical snapshots without a success task.
+            var paused = SendAfterLogin(rt,
+                (19, EnterReq(100101)), (151, goodUnit), (151, goodUnit), (151, goodUnit), (151, goodUnit));
+            Require(paused.Count(f => f.Mid == 10 && ParseOp(f.Body) == (151, Consts.OP_OK)) == 4 &&
+                    !TaskEvaluator.IsLevelPassed(rt.State.Snapshot(), 100101), "A paused battle must not auto-settle");
+
+            // The fallback remains available when the battle already reported its success task.
             var frozen = SendAfterLogin(rt,
                 (19, EnterReq(100101)),
+                (154, Wire.Vi(1, 10100)),
                 (151, goodUnit),
                 (151, goodUnit),
                 (151, goodUnit),
