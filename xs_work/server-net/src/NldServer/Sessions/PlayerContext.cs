@@ -27,12 +27,19 @@ public sealed class PlayerContext
     public MailStore Mail { get; }
     public BattleSessionContext Battle { get; } = new();
 
-    public ShopService Shop { get; private set; }
-    public BillingService Billing { get; private set; }
-    public ActivityService Activities { get; private set; }
-    public DispatchService Dispatch { get; private set; }
-    public EnergyService Energy { get; private set; }
-    public TaskProtocol Tasks { get; private set; }
+    private ShopService _shop;
+    private BillingService _billing;
+    private ActivityService _activities;
+    private DispatchService _dispatch;
+    private EnergyService _energy;
+    private TaskProtocol _tasks;
+
+    public ShopService Shop => Volatile.Read(ref _shop);
+    public BillingService Billing => Volatile.Read(ref _billing);
+    public ActivityService Activities => Volatile.Read(ref _activities);
+    public DispatchService Dispatch => Volatile.Read(ref _dispatch);
+    public EnergyService Energy => Volatile.Read(ref _energy);
+    public TaskProtocol Tasks => Volatile.Read(ref _tasks);
     public PlayerProfileService Profile { get; }
     public VehicleService Vehicles { get; }
     public PlayerSkillService PlayerSkills { get; }
@@ -61,13 +68,13 @@ public sealed class PlayerContext
         _bpSeason = bpSeason;
         _externalCardResolver = externalCardResolver;
 
-        Shop = new ShopService(state, shopConfig, cultivation, mail, clock, shopRandom);
-        Billing = new BillingService(state, Shop, shopConfig, cultivation, clock, bpSeason, mail);
-        Activities = new ActivityService(state, activityConfig, shopConfig, cultivation, mail, clock, bpSeason);
-        Dispatch = new DispatchService(state, shopConfig, cultivation, mail, clock, shopRandom, bpSeason);
-        Energy = new EnergyService(state, shopConfig, clock);
+        _shop = new ShopService(state, shopConfig, cultivation, mail, clock, shopRandom, bpSeason);
+        _billing = new BillingService(state, _shop, shopConfig, cultivation, clock, bpSeason, mail);
+        _activities = new ActivityService(state, activityConfig, shopConfig, cultivation, mail, clock, bpSeason);
+        _dispatch = new DispatchService(state, shopConfig, cultivation, mail, clock, shopRandom, bpSeason);
+        _energy = new EnergyService(state, shopConfig, clock);
         Profile = new PlayerProfileService(state, clock);
-        Tasks = new TaskProtocol(state, mail, clock, bpSeason, cultivation, externalCardResolver);
+        _tasks = new TaskProtocol(state, mail, clock, bpSeason, cultivation, externalCardResolver);
         Vehicles = new VehicleService(state, mail, clock, bpSeason);
         PlayerSkills = new PlayerSkillService(state, mail, clock, bpSeason);
     }
@@ -77,7 +84,7 @@ public sealed class PlayerContext
         lock (_serviceGate)
         {
             _externalCardResolver = resolver;
-            Tasks.ExternalCardResolver = resolver;
+            _tasks.ExternalCardResolver = resolver;
         }
     }
 
@@ -87,12 +94,14 @@ public sealed class PlayerContext
         lock (_serviceGate)
         {
             MailStore mail = Mail;
-            Shop = new ShopService(State, shopConfig, cultivation, mail, _clock, _shopRandom);
-            Billing = new BillingService(State, Shop, shopConfig, cultivation, _clock, _bpSeason, mail);
-            Activities = new ActivityService(State, activityConfig, shopConfig, cultivation, mail, _clock, _bpSeason);
-            Dispatch = new DispatchService(State, shopConfig, cultivation, mail, _clock, _shopRandom, _bpSeason);
-            Energy = new EnergyService(State, shopConfig, _clock);
-            Tasks = new TaskProtocol(State, mail, _clock, _bpSeason, cultivation, _externalCardResolver);
+            mail.RefreshConfig(cultivation);
+            var shop = new ShopService(State, shopConfig, cultivation, mail, _clock, _shopRandom, _bpSeason);
+            Volatile.Write(ref _shop, shop);
+            Volatile.Write(ref _billing, new BillingService(State, shop, shopConfig, cultivation, _clock, _bpSeason, mail));
+            Volatile.Write(ref _activities, new ActivityService(State, activityConfig, shopConfig, cultivation, mail, _clock, _bpSeason));
+            Volatile.Write(ref _dispatch, new DispatchService(State, shopConfig, cultivation, mail, _clock, _shopRandom, _bpSeason));
+            Volatile.Write(ref _energy, new EnergyService(State, shopConfig, _clock));
+            Volatile.Write(ref _tasks, new TaskProtocol(State, mail, _clock, _bpSeason, cultivation, _externalCardResolver));
         }
     }
 }

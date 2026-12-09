@@ -9,12 +9,13 @@ Usage:
 """
 
 import argparse
+import os
 import socket
 import struct
 import sys
 import json
 
-SBOX_PATH = r'D:\Cedrus deodara\xs_work\capture\sbox_init.json'
+SBOX_PATH = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'capture', 'sbox_init.json'))
 
 
 class Rc4:
@@ -82,9 +83,9 @@ def vi(field: int, value: int) -> bytes:
     return bytes(out)
 
 
-def frame(mid: int, body: bytes, rc4: "Rc4") -> bytes:
+def frame(mid: int, body: bytes, rc4: "Rc4", seq: int = 1) -> bytes:
     """Wrap one client frame: <len><RC4(mid:u16, seq:u32, body)>."""
-    plain = struct.pack('<H', mid) + struct.pack('<I', 1) + body
+    plain = struct.pack('<H', mid) + struct.pack('<I', seq) + body
     cipher = rc4.xor(plain)
     return struct.pack('<i', len(cipher)) + cipher
 
@@ -135,6 +136,7 @@ def main():
 
     sbox = json.load(open(SBOX_PATH))
     up = Rc4(struct.pack('<Q', 1))
+    seq = 1
 
     sock = socket.create_connection((args.host, args.port), timeout=20)
     sock.settimeout(20)
@@ -146,12 +148,20 @@ def main():
     hello = read_frames(sock)
     print('hello:', [m for m, _ in hello])
 
+    # login: mid=6 (LOGIN_BILIBILI default probe)
+    sock.sendall(frame(6, b'\x08\xec\x07', up, seq))
+    seq += 1
+    login = read_frames(sock)
+    print('login:', [m for m, _ in login])
+
     if args.interact:
-        sock.sendall(frame(184, vi(1, 0) + vi(2, args.interact), up))
+        sock.sendall(frame(184, vi(1, 0) + vi(2, args.interact), up, seq))
+        seq += 1
         print('interaction ->', [m for m, _ in read_frames(sock)])
 
     if args.claim_task:
-        sock.sendall(frame(40, vi(1, args.claim_task), up))
+        sock.sendall(frame(40, vi(1, args.claim_task), up, seq))
+        seq += 1
         print('claim ->', [m for m, _ in read_frames(sock)])
 
     sock.close()

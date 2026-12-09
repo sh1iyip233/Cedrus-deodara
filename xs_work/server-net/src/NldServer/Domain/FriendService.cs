@@ -28,16 +28,16 @@ public sealed class FriendService
 
     public static IReadOnlyList<PresetCommander> Presets { get; } =
     [
-        new(80000001L, "北方司令部·艾琳", 42, 41000002L, 100007L, 0, 10510L, 12, 5, 18, 1730000000L),
-        new(80000002L, "冻土前哨·巴格达", 36, 41000001L, 100008L, 0, 10410L, 8, 4, 15, 1729990000L),
-        new(80000003L, "白鹰中队·格蕾丝", 50, 41000002L, 100096L, 0, 10610L, 16, 6, 22, 1729980000L),
-        new(80000004L, "铁壁防线·维克多", 29, 41000001L, 100006L, 0, 10310L, 5, 3, 12, 1729970000L),
-        new(80000005L, "苍穹雷达·希尔薇", 45, 41000002L, 100012L, 0, 10512L, 14, 5, 20, 1729960000L),
-        new(80000006L, "红星重工·卡洛斯", 33, 41000001L, 100010L, 0, 10405L, 7, 4, 14, 1729950000L),
-        new(80000007L, "雪松后勤·索菲亚", 38, 41000002L, 100015L, 0, 10412L, 10, 4, 16, 1729940000L),
-        new(80000008L, "极地侦察·莱昂", 31, 41000001L, 100001L, 0, 10312L, 6, 3, 13, 1729930000L),
-        new(80000009L, "曙光航空·娜塔莉", 48, 41000002L, 100088L, 0, 10605L, 15, 6, 21, 1729920000L),
-        new(80000010L, "寒锋机动·德米特里", 26, 41000001L, 100009L, 0, 10212L, 4, 2, 11, 1729910000L),
+        new(80000001L, "北方司令部·艾琳", 42, 10000701L, 2L, 0, 100510L, 12, 5, 18, 1730000000L),
+        new(80000002L, "冻土前哨·巴格达", 36, 10000801L, 1L, 0, 100410L, 8, 4, 15, 1729990000L),
+        new(80000003L, "白鹰中队·格蕾丝", 50, 10009601L, 2L, 0, 100610L, 16, 6, 22, 1729980000L),
+        new(80000004L, "铁壁防线·维克多", 29, 10000601L, 1L, 0, 100310L, 5, 3, 12, 1729970000L),
+        new(80000005L, "苍穹雷达·希尔薇", 45, 10001201L, 2L, 0, 100512L, 14, 5, 20, 1729960000L),
+        new(80000006L, "红星重工·卡洛斯", 33, 10001001L, 1L, 0, 100405L, 7, 4, 14, 1729950000L),
+        new(80000007L, "雪松后勤·索菲亚", 38, 10001501L, 2L, 0, 100412L, 10, 4, 16, 1729940000L),
+        new(80000008L, "极地侦察·莱昂", 31, 10000101L, 1L, 0, 100312L, 6, 3, 13, 1729930000L),
+        new(80000009L, "曙光航空·娜塔莉", 48, 10008801L, 2L, 0, 100605L, 15, 6, 21, 1729920000L),
+        new(80000010L, "寒锋机动·德米特里", 26, 10000901L, 1L, 0, 100212L, 4, 2, 11, 1729910000L),
     ];
 
     private static readonly Dictionary<long, PresetCommander> PresetById =
@@ -78,6 +78,27 @@ public sealed class FriendService
             if (needed is not null && !needed.Contains(acc.ActorId)) continue;
             map[acc.ActorId] = _getOrCreateState(acc.ActorId);
         }
+        return map;
+    }
+
+    private Dictionary<long, PlayerState> PreloadPairReferencedStates(PlayerState selfState, PlayerState? targetState, long targetActorId)
+    {
+        var (ids, selfId) = StateAccess.Run(() =>
+        {
+            var set = new HashSet<long>(FriendState.CollectReferencedActorIds(selfState.Data));
+            var sid = selfState.Data.Map("props").Int("1");
+            if (sid > 0) set.Add(sid);
+            if (targetActorId > 0 && !IsPresetId(targetActorId)) set.Add(targetActorId);
+            if (targetState is not null)
+            {
+                foreach (var id in FriendState.CollectReferencedActorIds(targetState.Data))
+                    set.Add(id);
+            }
+            return (set, sid);
+        });
+        var map = ids.Count > 0 ? PreloadRealStates(ids) : new Dictionary<long, PlayerState>();
+        if (selfId > 0) map[selfId] = selfState;
+        if (targetState is not null && targetActorId > 0) map[targetActorId] = targetState;
         return map;
     }
 
@@ -123,11 +144,8 @@ public sealed class FriendService
         var sprops = data.Map("sprops");
         var actorId = props.Int("1");
         var wall = new List<long>();
-        if (isSelf)
-        {
-            for (var slot = 1; slot <= 20; slot++)
-                wall.Add(TaskState.MedalAt(data, slot));
-        }
+        for (var slot = 1; slot <= 20; slot++)
+            wall.Add(TaskState.MedalAt(data, slot));
         var assistVehicleId = props.Int(PlayerState.Key(Consts.PROP_ASSIST_VEHICLE_ID));
         var assistVehicleRaw = assistVehicleId > 0 ? PlayerState.FindVehicleRaw(data, assistVehicleId) : null;
         var online = isSelf || _isOnline(actorId);
@@ -359,6 +377,7 @@ public sealed class FriendService
         if (!TargetExists(targetActorId, targetState))
             return AckError(205, Consts.OP_FRIEND_PARAM_ERROR, $"[friend] apply target={targetActorId} not found");
 
+        var realMap = PreloadPairReferencedStates(selfState, targetState, targetActorId);
         return StateAccess.Run(() =>
         {
             var nowSec = _clock.UnixSeconds;
@@ -372,34 +391,40 @@ public sealed class FriendService
                 return new(0, [Ack(205)], [], $"[friend] apply target={targetActorId} (dry-run)");
 
             FriendState.EnsureDaySynced(selfData, nowUtc);
-            var selfRoot = FriendState.Root(selfData, true)!;
+            var selfRootRO = FriendState.Root(selfData, false);
             var selfKey = PlayerState.Key(selfActorId);
             var targetKey = PlayerState.Key(targetActorId);
 
-            if (FriendState.FriendsMap(selfRoot).ContainsKey(targetKey))
-                return AckError(205, Consts.OP_FRIEND_ALREADY_FRIEND, $"[friend] apply target={targetActorId} already friend");
-            if (FriendState.BlacklistMap(selfRoot).ContainsKey(targetKey))
-                return AckError(205, Consts.OP_FRIEND_BLACKLISTED, $"[friend] apply target={targetActorId} in self blacklist");
-            if (FriendState.SentMap(selfRoot).ContainsKey(targetKey))
-                return AckError(205, Consts.OP_FRIEND_ALREADY_APPLIED, $"[friend] apply target={targetActorId} already applied");
+            if (selfRootRO is not null)
+            {
+                if (FriendState.FriendsMap(selfRootRO).ContainsKey(targetKey))
+                    return AckError(205, Consts.OP_FRIEND_ALREADY_FRIEND, $"[friend] apply target={targetActorId} already friend");
+                if (FriendState.BlacklistMap(selfRootRO).ContainsKey(targetKey))
+                    return AckError(205, Consts.OP_FRIEND_BLACKLISTED, $"[friend] apply target={targetActorId} in self blacklist");
+                if (FriendState.SentMap(selfRootRO).ContainsKey(targetKey))
+                    return AckError(205, Consts.OP_FRIEND_ALREADY_APPLIED, $"[friend] apply target={targetActorId} already applied");
 
-            var selfLimit = MaxFriendsForData(selfData);
-            if (FriendState.FriendsMap(selfRoot).Count >= selfLimit)
-                return AckError(205, Consts.OP_FRIEND_SELF_LIST_FULL, $"[friend] apply self friend list full ({selfLimit})");
+                var selfLimit = MaxFriendsForData(selfData);
+                if (FriendState.FriendsMap(selfRootRO).Count >= selfLimit)
+                    return AckError(205, Consts.OP_FRIEND_SELF_LIST_FULL, $"[friend] apply self friend list full ({selfLimit})");
+            }
 
             if (targetState is not null)
             {
                 var targetData = targetState.Data;
                 FriendState.EnsureDaySynced(targetData, nowUtc);
-                var targetRoot = FriendState.Root(targetData, true)!;
-                if (FriendState.BlacklistMap(targetRoot).ContainsKey(selfKey))
+                var targetRootRO = FriendState.Root(targetData, false);
+                if (targetRootRO is not null && FriendState.BlacklistMap(targetRootRO).ContainsKey(selfKey))
                     return AckError(205, Consts.OP_FRIEND_BLACKLISTED, $"[friend] apply blocked by target={targetActorId}");
                 if (FriendState.IsDnd(targetData))
                     return AckError(205, Consts.OP_FRIEND_DO_NOT_DISTURB, $"[friend] apply target={targetActorId} DND");
 
                 var targetLimit = MaxFriendsForData(targetData);
-                if (FriendState.FriendsMap(targetRoot).Count >= targetLimit)
+                if (targetRootRO is not null && FriendState.FriendsMap(targetRootRO).Count >= targetLimit)
                     return AckError(205, Consts.OP_FRIEND_TARGET_LIST_FULL, $"[friend] apply target={targetActorId} friend list full");
+
+                var selfRoot = FriendState.Root(selfData, true)!;
+                var targetRoot = FriendState.Root(targetData, true)!;
 
                 // 若对方此前已申请加自己，互申直接成为好友
                 if (FriendState.InboxMap(selfRoot).ContainsKey(targetKey))
@@ -415,11 +440,6 @@ public sealed class FriendService
                     selfState.SaveUnderLock();
                     targetState.SaveUnderLock();
 
-                    var realMap = new Dictionary<long, PlayerState>
-                    {
-                        [selfActorId] = selfState,
-                        [targetActorId] = targetState,
-                    };
                     var selfFrames = new[]
                     {
                         new GachaEngine.Message(200, BuildFriendListBodyUnderLock(selfData, Consts.FRIEND_LIST_FRIEND, realMap)),
@@ -447,14 +467,9 @@ public sealed class FriendService
                 selfState.SaveUnderLock();
                 targetState.SaveUnderLock();
 
-                var states = new Dictionary<long, PlayerState>
-                {
-                    [selfActorId] = selfState,
-                    [targetActorId] = targetState,
-                };
                 var replyFrames = new[]
                 {
-                    new GachaEngine.Message(200, BuildFriendListBodyUnderLock(selfData, Consts.FRIEND_LIST_APPLY, states)),
+                    new GachaEngine.Message(200, BuildFriendListBodyUnderLock(selfData, Consts.FRIEND_LIST_APPLY, realMap)),
                     Ack(205),
                 };
                 var remotePushes = new RemotePush[]
@@ -462,13 +477,14 @@ public sealed class FriendService
                     new(targetActorId,
                     [
                         new(218, Messages.BuildMid218FriendApplyNotify(selfActorId)),
-                        new(200, BuildFriendListBodyUnderLock(targetData, Consts.FRIEND_LIST_INBOX, states)),
+                        new(200, BuildFriendListBodyUnderLock(targetData, Consts.FRIEND_LIST_INBOX, realMap)),
                     ])
                 };
                 return new(0, replyFrames, remotePushes, $"[friend] apply {selfActorId} -> {targetActorId}");
             }
             else
             {
+                var selfRoot = FriendState.Root(selfData, true)!;
                 // 预设离线指挥官：奇数自动通过成好友，偶数停留在已申请列表
                 if (IsAutoAcceptPreset(targetActorId))
                 {
@@ -478,7 +494,7 @@ public sealed class FriendService
                     selfState.SaveUnderLock();
                     return new(0,
                         [
-                            new(200, BuildFriendListBodyUnderLock(selfData, Consts.FRIEND_LIST_FRIEND)),
+                            new(200, BuildFriendListBodyUnderLock(selfData, Consts.FRIEND_LIST_FRIEND, realMap)),
                             Ack(205),
                         ],
                         [], $"[friend] apply preset={targetActorId} auto-accepted");
@@ -490,7 +506,7 @@ public sealed class FriendService
                 selfState.SaveUnderLock();
                 return new(0,
                     [
-                        new(200, BuildFriendListBodyUnderLock(selfData, Consts.FRIEND_LIST_APPLY)),
+                        new(200, BuildFriendListBodyUnderLock(selfData, Consts.FRIEND_LIST_APPLY, realMap)),
                         Ack(205),
                     ],
                     [], $"[friend] apply preset={targetActorId} pending");
@@ -505,6 +521,7 @@ public sealed class FriendService
             return AckError(206, Consts.OP_FRIEND_PARAM_ERROR, "[friend] operate invalid actorId=0");
 
         var targetState = PreloadSingleRealState(req.ActorId);
+        var realMap = PreloadPairReferencedStates(selfState, targetState, req.ActorId);
 
         return StateAccess.Run(() =>
         {
@@ -549,7 +566,6 @@ public sealed class FriendService
                 FriendState.FriendsMap(selfRoot)[targetKey] = nowSec;
                 selfState.SaveUnderLock();
 
-                var realMap = new Dictionary<long, PlayerState> { [selfActorId] = selfState };
                 RemotePush[] pushes = [];
                 if (targetState is not null)
                 {
@@ -559,7 +575,6 @@ public sealed class FriendService
                     FriendState.SentMap(targetRoot).Remove(selfKey);
                     FriendState.FriendsMap(targetRoot)[selfKey] = nowSec;
                     targetState.SaveUnderLock();
-                    realMap[req.ActorId] = targetState;
                     pushes =
                     [
                         new(req.ActorId,
@@ -592,7 +607,6 @@ public sealed class FriendService
                 }
                 selfState.SaveUnderLock();
 
-                var realMap = new Dictionary<long, PlayerState> { [selfActorId] = selfState };
                 RemotePush[] pushes = [];
                 if (targetState is not null)
                 {
@@ -600,7 +614,6 @@ public sealed class FriendService
                     var targetRoot = FriendState.Root(targetData, true)!;
                     FriendState.SentMap(targetRoot).Remove(selfKey);
                     targetState.SaveUnderLock();
-                    realMap[req.ActorId] = targetState;
                     pushes =
                     [
                         new(req.ActorId,
@@ -630,6 +643,7 @@ public sealed class FriendService
             return AckError(207, Consts.OP_FRIEND_PARAM_ERROR, "[friend] apply_delete invalid actorId=0");
 
         var targetState = PreloadSingleRealState(targetActorId);
+        var realMap = PreloadPairReferencedStates(selfState, targetState, targetActorId);
         return StateAccess.Run(() =>
         {
             var selfData = selfState.Data;
@@ -645,7 +659,6 @@ public sealed class FriendService
             FriendState.SentMap(selfRoot).Remove(targetKey);
             selfState.SaveUnderLock();
 
-            var realMap = new Dictionary<long, PlayerState> { [selfActorId] = selfState };
             RemotePush[] pushes = [];
             if (targetState is not null)
             {
@@ -653,7 +666,6 @@ public sealed class FriendService
                 var targetRoot = FriendState.Root(targetData, true)!;
                 FriendState.InboxMap(targetRoot).Remove(PlayerState.Key(selfActorId));
                 targetState.SaveUnderLock();
-                realMap[targetActorId] = targetState;
                 pushes =
                 [
                     new(targetActorId,
@@ -679,6 +691,7 @@ public sealed class FriendService
             return AckError(208, Consts.OP_FRIEND_PARAM_ERROR, "[friend] delete invalid actorId=0");
 
         var targetState = PreloadSingleRealState(targetActorId);
+        var realMap = PreloadPairReferencedStates(selfState, targetState, targetActorId);
         return StateAccess.Run(() =>
         {
             var selfData = selfState.Data;
@@ -697,7 +710,6 @@ public sealed class FriendService
             FriendState.FriendsMap(selfRoot).Remove(targetKey);
             selfState.SaveUnderLock();
 
-            var realMap = new Dictionary<long, PlayerState> { [selfActorId] = selfState };
             RemotePush[] pushes = [];
             if (targetState is not null)
             {
@@ -705,7 +717,6 @@ public sealed class FriendService
                 var targetRoot = FriendState.Root(targetData, true)!;
                 FriendState.FriendsMap(targetRoot).Remove(PlayerState.Key(selfActorId));
                 targetState.SaveUnderLock();
-                realMap[targetActorId] = targetState;
                 pushes =
                 [
                     new(targetActorId,
@@ -735,6 +746,7 @@ public sealed class FriendService
         }
 
         var targetState = PreloadSingleRealState(targetActorId);
+        var realMap = PreloadPairReferencedStates(selfState, targetState, targetActorId);
         return StateAccess.Run<FriendReply>(() =>
         {
             var nowSec = _clock.UnixSeconds;
@@ -776,9 +788,6 @@ public sealed class FriendService
                     [new(210, Messages.BuildMid210FriendGift(Consts.OP_FRIEND_GIFT_SEND_LIMIT))],
                     [], "[friend] gift daily send limit reached");
             }
-
-            var realMap = new Dictionary<long, PlayerState> { [selfActorId] = selfState };
-            if (targetState is not null) realMap[targetActorId] = targetState;
 
             var tracker = new TaskTracker();
             var taskActive = TaskService.IsActive(selfData);
@@ -930,11 +939,12 @@ public sealed class FriendService
         var selfNick = J.Str(selfData.Map("sprops").Get("2", $"nld{selfActorId}"));
         var targetNick = ResolveNicknameUnderLock(targetActorId, targetState);
 
+        var senderTaskActive = TaskService.IsActive(selfData);
         var senderCurDaily = FriendState.DailyPoint(selfRoot, Consts.FRIEND_POINT_LOG_GIFT);
         var senderGranted = Math.Min(Consts.FRIEND_GIFT_POINT, Math.Max(0L, Consts.FRIEND_POINT_DAILY_MAX - senderCurDaily));
         if (senderGranted > 0)
         {
-            ItemLedger.AddItem(selfData, Consts.ITEM_FRIEND_POINT, senderGranted, track: true, tracker: tracker);
+            ItemLedger.AddItem(selfData, Consts.ITEM_FRIEND_POINT, senderGranted, track: senderTaskActive, tracker: senderTaskActive ? tracker : null);
             FriendState.AddDailyPoint(selfRoot, Consts.FRIEND_POINT_LOG_GIFT, senderGranted);
         }
         FriendState.AppendPointLog(
@@ -947,7 +957,7 @@ public sealed class FriendService
             relatedActorId: targetActorId,
             relatedPlayerName: targetNick);
 
-        tracker.OnFriendGift(selfData, 1);
+        if (senderTaskActive) tracker.OnFriendGift(selfData, 1);
 
         RemotePush? remotePush = null;
         if (targetState is not null)
@@ -955,11 +965,12 @@ public sealed class FriendService
             var targetData = targetState.Data;
             FriendState.EnsureDaySynced(targetData, nowUtc);
             var targetRoot = FriendState.Root(targetData, true)!;
+            var targetTaskActive = TaskService.IsActive(targetData);
             var targetCurDaily = FriendState.DailyPoint(targetRoot, Consts.FRIEND_POINT_LOG_GIFT);
             var recvGranted = Math.Min(Consts.FRIEND_GIFT_POINT, Math.Max(0L, Consts.FRIEND_POINT_DAILY_MAX - targetCurDaily));
             if (recvGranted > 0)
             {
-                ItemLedger.AddItem(targetData, Consts.ITEM_FRIEND_POINT, recvGranted, track: true, tracker: null);
+                ItemLedger.AddItem(targetData, Consts.ITEM_FRIEND_POINT, recvGranted, track: targetTaskActive, tracker: null);
                 FriendState.AddDailyPoint(targetRoot, Consts.FRIEND_POINT_LOG_GIFT, recvGranted);
             }
             FriendState.AppendPointLog(
@@ -1046,6 +1057,7 @@ public sealed class FriendService
         if (!TargetExists(targetActorId, targetState))
             return AckError(212, Consts.OP_FRIEND_PARAM_ERROR, $"[friend] blacklist add target={targetActorId} not found");
 
+        var realMap = PreloadPairReferencedStates(selfState, targetState, targetActorId);
         return StateAccess.Run(() =>
         {
             var nowSec = _clock.UnixSeconds;
@@ -1074,7 +1086,6 @@ public sealed class FriendService
             FriendState.BlacklistMap(selfRoot)[targetKey] = nowSec;
             selfState.SaveUnderLock();
 
-            var realMap = new Dictionary<long, PlayerState> { [selfActorId] = selfState };
             RemotePush[] pushes = [];
             if (targetState is not null)
             {
@@ -1086,7 +1097,6 @@ public sealed class FriendService
                 if (tFriend || tSent || tInbox)
                 {
                     targetState.SaveUnderLock();
-                    realMap[targetActorId] = targetState;
                     var pushList = new List<GachaEngine.Message>();
                     if (tFriend) pushList.Add(new(200, BuildFriendListBodyUnderLock(targetData, Consts.FRIEND_LIST_FRIEND, realMap)));
                     if (tSent) pushList.Add(new(200, BuildFriendListBodyUnderLock(targetData, Consts.FRIEND_LIST_APPLY, realMap)));
@@ -1114,6 +1124,7 @@ public sealed class FriendService
         if (targetActorId <= 0)
             return AckError(213, Consts.OP_FRIEND_PARAM_ERROR, "[friend] blacklist delete target=0");
 
+        var realMap = PreloadPairReferencedStates(selfState, null, 0);
         return StateAccess.Run(() =>
         {
             var selfData = selfState.Data;
@@ -1126,8 +1137,6 @@ public sealed class FriendService
                 return AckError(213, Consts.OP_FRIEND_PARAM_ERROR, $"[friend] blacklist delete {targetActorId} not in blacklist");
 
             selfState.SaveUnderLock();
-            var selfActorId = selfData.Map("props").Int("1");
-            var realMap = new Dictionary<long, PlayerState> { [selfActorId] = selfState };
             return new FriendReply(0,
                 [
                     new(200, BuildFriendListBodyUnderLock(selfData, Consts.FRIEND_LIST_BLACKLIST, realMap)),

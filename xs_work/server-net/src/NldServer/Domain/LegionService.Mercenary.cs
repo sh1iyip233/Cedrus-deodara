@@ -131,24 +131,25 @@ public sealed partial class LegionService
             if (!lg.Hiring.ApplicantActorIds.Contains(req.ActorId))
                 return Fail(115, Consts.OP_LEGION_MERCENARY_APPROVE_NOT_EXIST, $"[mercenary] approve target={req.ActorId} not in applicants");
 
-            lg.Hiring.ApplicantActorIds.Remove(req.ActorId);
             if (req.Accept)
             {
                 if (lg.Hiring.MercenaryActorIds.Count >= lg.Hiring.Count)
                     return Fail(115, Consts.OP_LEGION_MERCENARY_FULL, "[mercenary] approve full");
                 if (_actorToLegion.ContainsKey(req.ActorId))
                     return Fail(115, Consts.OP_LEGION_MERCENARY_IS_MEMBER, "[mercenary] approve target already in legion");
-                if (!_mercenaries.TryGetValue(req.ActorId, out var rec))
-                {
-                    rec = new MercenarySignUpRecord { ActorId = req.ActorId, Status = 1, HireCost = lg.Hiring.Cost };
-                    _mercenaries[req.ActorId] = rec;
-                }
-                if (rec.HiredByLegionId > 0)
+                if (_mercenaries.TryGetValue(req.ActorId, out var existingRec) && existingRec.HiredByLegionId > 0)
                     return Fail(115, Consts.OP_LEGION_TARGET_IS_MERCENARY, "[mercenary] approve target already hired");
 
+                var rec = existingRec ?? new MercenarySignUpRecord { ActorId = req.ActorId, Status = 1, HireCost = lg.Hiring.Cost };
+                _mercenaries[req.ActorId] = rec;
+                lg.Hiring.ApplicantActorIds.Remove(req.ActorId);
                 lg.Hiring.MercenaryActorIds.Add(req.ActorId);
                 rec.HiredByLegionId = lg.Id;
                 RemoveMercenaryFromAllApplicantsLocked(req.ActorId);
+            }
+            else
+            {
+                lg.Hiring.ApplicantActorIds.Remove(req.ActorId);
             }
             if (saveEnabled) SaveLocked();
 

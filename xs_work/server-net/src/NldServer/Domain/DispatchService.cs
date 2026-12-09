@@ -273,32 +273,47 @@ public sealed class DispatchService
         {
             var data = _state.Data;
             var nowSec = _clock.UnixSeconds;
-            PromoteExpired(data, nowSec);
+            var promoted = PromoteExpired(data, nowSec);
 
             List<DispatchState.DispatchTaskRecord> targets;
             if (req.SingleClaim)
             {
                 if (DispatchData.GetConfig(req.RegionId) is null)
+                {
+                    if (promoted) _state.SaveUnderLock();
                     return Error(mid, DispatchData.OP_DISPATCH_SCHEMA_NOT_EXIST, $"[dispatch] claim unknown task={req.RegionId}");
+                }
 
                 var single = DispatchState.GetTask(data, req.RegionId);
                 if (single is null)
+                {
+                    if (promoted) _state.SaveUnderLock();
                     return Error(mid, DispatchData.OP_DISPATCH_NOT_EXIST, $"[dispatch] claim missing task={req.RegionId}");
+                }
                 if (single.Status != DispatchData.STATUS_FINISH)
+                {
+                    if (promoted) _state.SaveUnderLock();
                     return Error(mid, DispatchData.OP_DISPATCH_NOT_FINISHED, $"[dispatch] claim not_finished task={req.RegionId} status={single.Status}");
+                }
 
                 targets = [single];
             }
             else if (req.RegionId > 0)
             {
                 if (DispatchData.GetMap(req.RegionId) is null)
+                {
+                    if (promoted) _state.SaveUnderLock();
                     return Error(mid, DispatchData.OP_DISPATCH_MAP_NOT_EXIST, $"[dispatch] claim unknown map={req.RegionId}");
+                }
 
                 targets = DispatchState.AllTasks(data)
                     .Where(r => r.Status == DispatchData.STATUS_FINISH && DispatchData.GetConfig(r.Id)?.MapId == req.RegionId)
                     .ToList();
                 if (targets.Count == 0)
+                {
+                    if (promoted) _state.SaveUnderLock();
                     return Error(mid, DispatchData.OP_DISPATCH_NOT_FINISH, $"[dispatch] claim none finished in map={req.RegionId}");
+                }
             }
             else
             {
@@ -306,7 +321,10 @@ public sealed class DispatchService
                     .Where(r => r.Status == DispatchData.STATUS_FINISH)
                     .ToList();
                 if (targets.Count == 0)
+                {
+                    if (promoted) _state.SaveUnderLock();
                     return Error(mid, DispatchData.OP_DISPATCH_NOT_FINISH, "[dispatch] claim none finished globally");
+                }
             }
 
             var trackTasks = TaskService.IsActive(data);
@@ -321,8 +339,16 @@ public sealed class DispatchService
             {
                 var cfg = DispatchData.GetConfig(rec.Id)!;
                 var rateBonusPct = ComputeRewardRateBonus(rec.BuffIds);
+                if (!rec.IsFirst && cfg.FirstRewardIds.Length > 0)
+                {
+                    GrantPoolList(data, cfg.FirstRewardIds, 0L, nowSec, tracker, combinedOutcome);
+                    rec.IsFirst = true;
+                }
                 GrantPoolList(data, cfg.NormalRewardIds, rateBonusPct, nowSec, tracker, combinedOutcome);
                 GrantPoolList(data, cfg.RewardIds, rateBonusPct, nowSec, tracker, combinedOutcome);
+                var extraPools = CollectExtraRewardPools(rec.BuffIds);
+                if (extraPools.Length > 0)
+                    GrantPoolList(data, extraPools, 0L, nowSec, tracker, combinedOutcome);
 
                 rec.Status = DispatchData.STATUS_NONE;
                 rec.StartTime = 0;
@@ -412,8 +438,10 @@ public sealed class DispatchService
     // 条件计算、耗时、加速费用与奖励辅助
     // =====================================================================
 
-    public static bool IsTaskUnlocked(OrderedMap data, DispatchData.DispatchConfigDef cfg) =>
-        ShopService.IsGoodsUnlocked(data, cfg.Unlocks);
+    public static bool IsTaskUnlocked(OrderedMap data, DispatchData.DispatchConfigDef cfg, long? nowSec = null) =>
+        nowSec is { } ts
+            ? ShopService.IsGoodsUnlocked(data, cfg.Unlocks, ts)
+            : ShopService.IsGoodsUnlocked(data, cfg.Unlocks);
 
     public static List<long> EvaluateBuffs(
         OrderedMap data,
@@ -487,8 +515,21 @@ public sealed class DispatchService
                 combinedOutcome.DisplayRewards.AddRange(sub.DisplayRewards);
                 combinedOutcome.AddedCharacters.AddRange(sub.AddedCharacters);
                 combinedOutcome.AddedVehicles.AddRange(sub.AddedVehicles);
+                foreach (var (k, v) in sub.LogicDelta)
+                    combinedOutcome.LogicDelta[k] = v;
             }
         }
+    }
+
+    private static long[] CollectExtraRewardPools(IReadOnlyList<long> buffIds)
+    {
+        var extra = new List<long>();
+        foreach (var bid in buffIds)
+        {
+            if (DispatchData.GetBuff(bid) is { BuffType: DispatchData.BUFF_TYPE_ADD_REWARD, BuffValue: > 0 } buff)
+                extra.Add(buff.BuffValue);
+        }
+        return extra.ToArray();
     }
 
     private static long ComputeRewardRateBonus(IReadOnlyList<long> buffIds)
@@ -515,9 +556,11 @@ public sealed class DispatchService
 
             if (!HasAnyUnit(team)) continue;
 
-            // 客户端在 Commander 为 0 的情况下无法合理组出带成员的编队；按单队去重检查归属权。
-            var perTeam = new HashSet<long>();
-            if (team.Commander > 0) perTeam.Add(team.Commander);
+            // 编队带成员时必须指定合法指挥官（不能为 0，也不能把载具放入指挥官槽）。
+            if (team.Commander <= 0 || TeamData.IsVehicleId(team.Commander))
+                return DispatchData.OP_DISPATCH_TEAM_PARAM_ERROR;
+
+            var perTeam = new HashSet<long> { team.Commander };
             foreach (var uid in team.UnitIds)
                 if (uid > 0) perTeam.Add(uid);
 

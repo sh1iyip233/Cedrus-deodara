@@ -42,7 +42,7 @@ public sealed class SessionRegistry
         }
     }
 
-    public sealed record LoginKeyRecord(long ActorId, string KeyStr, uint ServerId, long IssuedAtUnix, long ExpiresAtUnix);
+    public sealed record LoginKeyRecord(long ActorId, string KeyStr, uint ServerId, long IssuedAtUnix, long ExpiresAtUnix, long OwnerSessionId = 0);
 
     public sealed record BindOutcome(
         int LoginResult,
@@ -103,7 +103,7 @@ public sealed class SessionRegistry
 
             keyStr = GenerateLoginKey();
             var expiresAt = nowUnix + auth.ReloginWindowSeconds;
-            _loginKeys[ctx.ActorId] = new LoginKeyRecord(ctx.ActorId, keyStr, serverId, nowUnix, expiresAt);
+            _loginKeys[ctx.ActorId] = new LoginKeyRecord(ctx.ActorId, keyStr, serverId, nowUnix, expiresAt, session.SessionId);
 
             session.Context = ctx;
             session.ServerId = serverId;
@@ -147,12 +147,34 @@ public sealed class SessionRegistry
         uint serverId;
         PlayerContext? ctx;
 
+        // 预校验 key 与在线状态（避免持 _bindGate 执行磁盘 I/O 或 StateAccess.Run）
+        lock (_bindGate)
+        {
+            if (!_loginKeys.TryGetValue(actorId, out var preRecord))
+                return new(Consts.LR_RELOGIN_KEY_INVALID, Consts.DR_NONE, null, "", 0, $"no loginKey for actor={actorId}");
+
+            var isCurrentlyOnline = _byActorId.TryGetValue(actorId, out var curOnline) && !curOnline.Kicked;
+            if (!isCurrentlyOnline && nowUnix > preRecord.ExpiresAtUnix)
+            {
+                _loginKeys.TryRemove(actorId, out _);
+                return new(Consts.LR_RELOGIN_TIMEOUT, Consts.DR_NONE, null, "", 0, $"loginKey expired actor={actorId}");
+            }
+
+            if (loginKey.Length == 0 || !string.Equals(preRecord.KeyStr, loginKey, StringComparison.Ordinal))
+                return new(Consts.LR_RELOGIN_KEY_INVALID, Consts.DR_NONE, null, "", 0, $"loginKey mismatch actor={actorId}");
+        }
+
+        ctx = resolveContext(actorId);
+        if (ctx is null)
+            return new(Consts.LR_ACTOR_ID_ERROR, Consts.DR_NONE, null, "", 0, $"context missing actor={actorId}");
+
         lock (_bindGate)
         {
             if (!_loginKeys.TryGetValue(actorId, out var record))
                 return new(Consts.LR_RELOGIN_KEY_INVALID, Consts.DR_NONE, null, "", 0, $"no loginKey for actor={actorId}");
 
-            if (nowUnix > record.ExpiresAtUnix)
+            var isCurrentlyOnline = _byActorId.TryGetValue(actorId, out var curOnline) && !curOnline.Kicked;
+            if (!isCurrentlyOnline && nowUnix > record.ExpiresAtUnix)
             {
                 _loginKeys.TryRemove(actorId, out _);
                 return new(Consts.LR_RELOGIN_TIMEOUT, Consts.DR_NONE, null, "", 0, $"loginKey expired actor={actorId}");
@@ -161,16 +183,12 @@ public sealed class SessionRegistry
             if (loginKey.Length == 0 || !string.Equals(record.KeyStr, loginKey, StringComparison.Ordinal))
                 return new(Consts.LR_RELOGIN_KEY_INVALID, Consts.DR_NONE, null, "", 0, $"loginKey mismatch actor={actorId}");
 
-            ctx = resolveContext(actorId);
-            if (ctx is null)
-                return new(Consts.LR_ACTOR_ID_ERROR, Consts.DR_NONE, null, "", 0, $"context missing actor={actorId}");
-
             if (_byActorId.TryGetValue(actorId, out var existing) && existing.SessionId != session.SessionId)
                 previous = existing;
 
             serverId = record.ServerId;
             rotatedKey = GenerateLoginKey();
-            _loginKeys[actorId] = new LoginKeyRecord(actorId, rotatedKey, serverId, nowUnix, nowUnix + auth.ReloginWindowSeconds);
+            _loginKeys[actorId] = new LoginKeyRecord(actorId, rotatedKey, serverId, nowUnix, nowUnix + auth.ReloginWindowSeconds, session.SessionId);
 
             session.Context = ctx;
             session.ServerId = serverId;
@@ -184,24 +202,26 @@ public sealed class SessionRegistry
         return new(Consts.LR_SUCCESS, Consts.DR_NONE, ctx, rotatedKey, serverId, $"relogin ok actor={actorId} key={rotatedKey[..8]}...");
     }
 
-    public void Unregister(ActiveSession session, long nowUnix, AuthConfig auth, bool revokeLoginKey = false)
+    public bool Unregister(ActiveSession session, long nowUnix, AuthConfig auth, bool revokeLoginKey = false)
     {
         _bySessionId.TryRemove(session.SessionId, out _);
-        if (session.ActorId <= 0) return;
+        if (session.ActorId <= 0) return false;
 
         lock (_bindGate)
         {
-            if (_byActorId.TryGetValue(session.ActorId, out var current) && current.SessionId == session.SessionId)
+            var wasCurrent = _byActorId.TryGetValue(session.ActorId, out var current) && current.SessionId == session.SessionId;
+            if (wasCurrent)
                 _byActorId.TryRemove(session.ActorId, out _);
 
-            if (revokeLoginKey)
+            if (_loginKeys.TryGetValue(session.ActorId, out var rec)
+                && (rec.OwnerSessionId == 0 || rec.OwnerSessionId == session.SessionId))
             {
-                _loginKeys.TryRemove(session.ActorId, out _);
+                if (revokeLoginKey)
+                    _loginKeys.TryRemove(session.ActorId, out _);
+                else
+                    _loginKeys[session.ActorId] = rec with { ExpiresAtUnix = nowUnix + auth.ReloginWindowSeconds };
             }
-            else if (_loginKeys.TryGetValue(session.ActorId, out var rec))
-            {
-                _loginKeys[session.ActorId] = rec with { ExpiresAtUnix = nowUnix + auth.ReloginWindowSeconds };
-            }
+            return wasCurrent;
         }
     }
 

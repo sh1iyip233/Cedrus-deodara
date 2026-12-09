@@ -130,7 +130,7 @@ public sealed class ActivityConfig
                 if (!long.TryParse(k, NumberStyles.Integer, CultureInfo.InvariantCulture, out var aid) || v is not OrderedMap row) continue;
                 var gid = row.Int("gachaId");
                 if (gid <= 0) continue;
-                var discountVal = row.Get("discount") is double d ? d : 0.8;
+                var discountVal = row.Get("discount") is double d ? d : row.Get("discount") is long l ? (double)l : 0.8;
                 discounts[aid] = new ActivityData.ActivityGachaDiscountDef(
                     aid,
                     gid,

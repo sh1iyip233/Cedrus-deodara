@@ -59,7 +59,7 @@ internal static class RemainingSystemsTests
         Directory.CreateDirectory(dir);
         PyJson.WriteFile(Path.Combine(dir, "savestate.json"), state ?? BaseState(), 1);
         File.Copy(Path.Combine(serverDir, "gacha.json"), Path.Combine(dir, "gacha.json"), true);
-        File.Copy(Path.Combine(serverDir, "mails.json"), Path.Combine(dir, "mails.json"), true);
+        TestFixtures.WriteEmptyMailbox(dir);
         File.WriteAllText(Path.Combine(dir, "raffle_variant.txt"), "il=all,dupil=0");
         return dir;
     }

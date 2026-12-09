@@ -215,7 +215,15 @@ public sealed class LevelSettler(ServerRuntime runtime)
                     batch.Add(new(23,TutorialReward.BuildItemList(source,(long)a,items.Keys.ToArray(),items.Values.ToArray())));
                 batch.Add(new(12,Messages.BuildMid12ForState(data)));
                 var groups=result.ChangedGroups.Select(g=>(g,LevelStarRewardService.GroupMask(data,g)));
-                batch.Add(new(18,Messages.BuildMid18Delta(data.Map("levels"),result.ChangedLevels,id=>LevelStarRewardService.CollectState(data,id),groups)));
+                batch.Add(new(18,Messages.BuildMid18Delta(
+                    data.Map("levels"),
+                    result.ChangedLevels,
+                    id=>LevelStarRewardService.CollectState(data,id),
+                    groups,
+                    dayPassCount:o.TutorialReward!=0?id=>StageState.LevelDayCount(data,id):null,
+                    sweepDayPassCount:o.TutorialReward!=0?id=>StageState.LevelSweepDayCount(data,id):null)));
+                if(TaskService.IsActive(data)&&result.TaskTracker is { } stTracker&&BuildMid16IfTouched(data,stTracker,false) is { } stMid16)
+                    batch.Add(stMid16);
                 batch.Add(new(10,Wire.Vi(1,(ulong)mid)));
                 log.Write($"  [star-reward] mid={mid} a={a} b={b} -> "+string.Join(", ",result.BySource.Select(s=>$"src{s.Key}:"+string.Join("+",s.Value.Select(i=>$"{i.Key}x{i.Value}"))))+$" levels={PyFormat.List(result.ChangedLevels.ToArray())} groups={PyFormat.List(result.ChangedGroups.ToArray())}");
             }
@@ -254,11 +262,16 @@ public sealed class LevelSettler(ServerRuntime runtime)
             if (o.Save != 0 && levelId != 0 && ok)
             {
                 firstClear = !TaskEvaluator.IsLevelPassed(data, levelId);
-                data.Map("levels")[PlayerState.Key(levelId)] = new List<object?>
+                var key = PlayerState.Key(levelId);
+                var prevRec = data.Map("levels").Get(key) as List<object?> ?? [0L, new List<object?>(), new List<object?>(), 0L, 0L, 0L];
+                var oldStars = ((List<object?>)prevRec[1]!).Select(J.Int).Concat(new long[3]).Take(3).ToArray();
+                var curStars = (stars.Length > 0 ? stars : [1L, 1L, 1L]).Concat(new long[3]).Take(3).ToArray();
+                var mergedStars = oldStars.Zip(curStars, Math.Max).ToArray();
+                data.Map("levels")[key] = new List<object?>
                 {
                     1L,
-                    (stars.Length > 0 ? stars : [1, 1, 1]).Cast<object?>().ToList(),
-                    new List<object?> { 1L }, 0L, 0L, 0L
+                    mergedStars.Cast<object?>().ToList(),
+                    new List<object?> { 1L }, prevRec[3], prevRec[4], prevRec[5]
                 };
                 if (firstClear)
                 {
@@ -290,8 +303,10 @@ public sealed class LevelSettler(ServerRuntime runtime)
                 {
                     var tracker = new TaskTracker();
                     var bpSeason = BattlePassService.ResolveTargetSeason(o);
-                    var sync = TaskService.EnsureSynced(data, target.Mail, runtime.Clock.UtcNow, runtime.Clock.UnixSeconds, tracker, bpSeason);
-                    if (BuildMid16IfTouched(data, tracker, sync.FullSyncNeeded) is { } m16)
+                    var fullSync = TaskService.EnsureSynced(data, target.Mail, runtime.Clock.UtcNow, runtime.Clock.UnixSeconds, tracker, bpSeason, evaluate: false).FullSyncNeeded;
+                    tracker.OnLevelCleared(data, levelId, 1);
+                    TaskService.EvaluateAll(data, tracker, bpSeason);
+                    if (BuildMid16IfTouched(data, tracker, fullSync) is { } m16)
                         batch.Add(m16);
                 }
                 target.State.SaveUnderLock();
@@ -312,9 +327,28 @@ public sealed class LevelSettler(ServerRuntime runtime)
                 batch.Insert(0, new(23, TutorialReward.BuildItemList(Consts.SRC_TRAINING_LEVEL, levelId,
                     granted.Granted.Select(x => x.Id).ToArray(), granted.Granted.Select(x => x.Count).ToArray())));
             }
+            if (grant?.ActorExp is { ExpGained: > 0 } trExp)
+            {
+                batch.Add(new(11, Messages.BuildMid11ActorProgress(trExp.NewLevel, trExp.NewExp)));
+                if (o.TutorialReward != 0 || PlayerSkillState.IsActive(data))
+                {
+                    var unlockedSkills = PlayerSkillService.SyncUnlockedByActorLevel(data);
+                    if (unlockedSkills.Count > 0)
+                    {
+                        target.State.SaveUnderLock();
+                        batch.Add(new(44, Messages.BuildMid44ActorPlayerSkill(clear: false, unlockedSkills)));
+                    }
+                }
+            }
             batch.Add(new(12, Messages.BuildMid12ForState(data)));
             if (o.Save != 0 && levelId != 0 && ok)
-                batch.Add(new(18, Messages.BuildMid18Delta(data.Map("levels"), [levelId], null, [])));
+                batch.Add(new(18, Messages.BuildMid18Delta(
+                    data.Map("levels"),
+                    [levelId],
+                    o.TutorialReward != 0 ? id => LevelStarRewardService.CollectState(data, id) : null,
+                    [],
+                    dayPassCount: o.TutorialReward != 0 ? id => StageState.LevelDayCount(data, id) : null,
+                    sweepDayPassCount: o.TutorialReward != 0 ? id => StageState.LevelSweepDayCount(data, id) : null)));
             batch.Add(new(10, Wire.Vi(1, 160)));
             _ = echo; _ = guid;
             return batch;
@@ -374,9 +408,10 @@ public sealed class LevelSettler(ServerRuntime runtime)
                 var staminaCost=(o.TutorialReward!=0&&!rewardOnce)?ActorLevelTable.GetLevelStaminaCost(level):0;
                 var taskActive=!rewardOnce&&TaskService.IsActive(data);
                 var bpSeason=BattlePassService.ResolveTargetSeason(o);
+                var periodChanged=false;
                 if(o.TutorialReward!=0&&!rewardOnce)
                 {
-                    var periodChanged=StageState.EnsurePeriodSynced(data,runtime.Clock.UtcNow);
+                    periodChanged=StageState.EnsurePeriodSynced(data,runtime.Clock.UtcNow);
                     if(StageData.TryGetLevel(level,out var lvCfg))
                     {
                         if(lvCfg.ChapterId>0&&StageData.TryGetChapter(lvCfg.ChapterId,out var chCfg)
@@ -396,9 +431,16 @@ public sealed class LevelSettler(ServerRuntime runtime)
                 }
                 if(energyActive&&staminaCost>0)
                     energyTimerChanged|=EnergyService.Settle(data,runtime.Clock.UnixSeconds,target.Energy.IntervalSeconds).Changed;
-                if(taskActive) fullSync=TaskService.EnsureSynced(data,target.Mail,runtime.Clock.UtcNow,runtime.Clock.UnixSeconds,taskTracker,bpSeason,evaluate:false).FullSyncNeeded;
+                var syncChanged=false;
+                if(taskActive)
+                {
+                    var syncRes=TaskService.EnsureSynced(data,target.Mail,runtime.Clock.UtcNow,runtime.Clock.UnixSeconds,taskTracker,bpSeason,evaluate:false);
+                    fullSync=syncRes.FullSyncNeeded;
+                    syncChanged=syncRes.Changed;
+                }
                 if(staminaCost>0&&!TryConsumeStageStamina(data,staminaCost,taskActive,taskTracker,out var remBefore))
                 {
+                    if(periodChanged||energyTimerChanged||syncChanged) target.State.SaveUnderLock();
                     runtime.Log.Write($"  [exit] rejected level={level}: stamina have={remBefore} need={staminaCost}");
                     return BuildExitRejectFrames(data,o,mode,level,guidTs,clientGuid,echo,Consts.OP_LEVEL_ITEM_NOT_ENOUGH);
                 }

@@ -61,7 +61,7 @@ public sealed class GmService(ServerRuntime runtime)
             if (s.Context is { } ctx)
             {
                 var snap = ctx.State.Snapshot();
-                nick = J.Str(snap.Map("sprops").Get("2"));
+                nick = snap.Map("sprops").Str("2");
                 level = snap.Map("props").Int("8", 1);
             }
             result.Add(new OrderedMap
@@ -103,7 +103,7 @@ public sealed class GmService(ServerRuntime runtime)
         if (persistToConfig)
         {
             runtime.HotUpdate.CurrentConfig.SavePatched(notice: text);
-            await runtime.HotUpdate.ReloadIfChangedAsync(forceReloadAll: false, ct);
+            await runtime.HotUpdate.ReloadIfChangedAsync(forceReloadAll: false, ct, suppressNoticePush: true);
         }
         runtime.Log.Write($"[gm-web] broadcast notice len={text.Length} pushed={pushed} persist={PyFormat.Bool(persistToConfig)}");
         return new(true, $"走马灯公告已发送（在线送达 {pushed} 人）", pushed > 0, pushed,
@@ -122,7 +122,7 @@ public sealed class GmService(ServerRuntime runtime)
             forceKickOnVersionBump: forceKickOnVersionBump,
             maintenance: maintenance,
             maintenanceMessage: maintenanceMessage);
-        var summary = await runtime.HotUpdate.ReloadIfChangedAsync(forceReloadAll: true, ct);
+        var summary = await runtime.HotUpdate.ReloadIfChangedAsync(forceReloadAll: false, ct);
         runtime.Log.Write($"[gm-web] server-control maint={PyFormat.Bool(summary.Maintenance)} fixVer={summary.FixVersion} kicked={summary.KickedCount} pushed={summary.PushedSessions}");
         return new(true,
             $"服务器运维配置已更新（维护={summary.Maintenance}，FixVersion={summary.FixVersion}，踢出={summary.KickedCount}，推送={summary.PushedSessions}）",
@@ -139,7 +139,7 @@ public sealed class GmService(ServerRuntime runtime)
 
     public async Task<GmActionResult> ReloadAllAsync(CancellationToken ct)
     {
-        var summary = await runtime.HotUpdate.ReloadIfChangedAsync(forceReloadAll: true, ct);
+        var summary = await runtime.HotUpdate.ReloadIfChangedAsync(forceReloadAll: false, ct);
         runtime.Log.Write($"[gm-web] reload-all files=[{string.Join(",", summary.ChangedFiles)}] kicked={summary.KickedCount} pushed={summary.PushedSessions}");
         return new(true, $"配置热重载完成（推送 {summary.PushedSessions} 在线会话）", summary.PushedSessions > 0, summary.PushedSessions,
             new OrderedMap
@@ -155,8 +155,14 @@ public sealed class GmService(ServerRuntime runtime)
     public async Task<GmActionResult> TriggerDayChangeAsync(CancellationToken ct)
     {
         var pushed = await runtime.DayChange.CheckAndBroadcastAsync(ct);
-        runtime.Log.Write($"[gm-web] trigger-daychange pushed={pushed}");
-        return new(true, $"已触发跨日刷新（向 {pushed} 个在线会话推送 mid=155）", pushed > 0, pushed,
+        var onlineCount = runtime.Sessions.OnlineCount;
+        runtime.Log.Write($"[gm-web] trigger-daychange pushed={pushed} online={onlineCount}");
+        var msg = pushed > 0
+            ? $"已触发跨日刷新（向 {pushed} 个在线会话推送 mid=155）"
+            : (onlineCount > 0
+                ? $"当前 {onlineCount} 个在线会话均已同步至最新游戏日（未跨越新的 05:00 边界，无需重复推送）"
+                : "当前无在线游戏客户端");
+        return new(true, msg, pushed > 0, pushed,
             new OrderedMap
             {
                 ["dayKey"] = (long)GameClock.DayKey(runtime.Clock.UtcNow),
@@ -191,7 +197,7 @@ public sealed class GmService(ServerRuntime runtime)
         var primarySnap = runtime.DefaultContext.State.Snapshot();
         var primaryProps = primarySnap.Map("props");
         var primarySprops = primarySnap.Map("sprops");
-        var primaryNick = J.Str(primarySprops.Get("2"));
+        var primaryNick = primarySprops.Str("2");
         var primaryBanned = runtime.Accounts.IsBanned(runtime.PrimaryActorId, runtime.PrimaryAccountKey);
         map[runtime.PrimaryActorId] = new OrderedMap
         {
@@ -202,9 +208,9 @@ public sealed class GmService(ServerRuntime runtime)
             ["level"] = primaryProps.Int("8", 1),
             ["online"] = runtime.Sessions.FindOnlineByActor(runtime.PrimaryActorId) is not null,
             ["banned"] = primaryBanned,
-            ["mail"] = J.Str(primarySprops.Get("17")),
+            ["mail"] = primarySprops.Str("17"),
             ["lastLogin"] = primaryProps.Int(PlayerState.Key(Consts.PROP_LASTLOGIN)),
-            ["lastIp"] = J.Str(primarySprops.Get("15")),
+            ["lastIp"] = primarySprops.Str("15"),
             ["createdAt"] = primaryProps.Int(PlayerState.Key(Consts.PROP_CREATETIME)),
         };
 
@@ -216,7 +222,7 @@ public sealed class GmService(ServerRuntime runtime)
             if (ctx is not null)
             {
                 var snap = ctx.State.Snapshot();
-                var sNick = J.Str(snap.Map("sprops").Get("2"));
+                var sNick = snap.Map("sprops").Str("2");
                 if (sNick.Length > 0) nick = sNick;
                 level = snap.Map("props").Int("8", 1);
             }
@@ -326,7 +332,7 @@ public sealed class GmService(ServerRuntime runtime)
         {
             if (k.StartsWith('_') || v is not OrderedMap pm) continue;
             if (!long.TryParse(k, NumberStyles.Integer, CultureInfo.InvariantCulture, out var pid)) continue;
-            var poolName = runtime.Gacha.GetPool(pid) is { } p ? J.Str(p.Get("name")) : $"卡池 #{pid}";
+            var poolName = runtime.Gacha.GetPool(pid) is { } p ? p.Str("name", $"卡池 #{pid}") : $"卡池 #{pid}";
             pityRows.Add(new OrderedMap
             {
                 ["poolId"] = pid,
@@ -346,12 +352,12 @@ public sealed class GmService(ServerRuntime runtime)
             ["isPrimary"] = ctx.IsPrimary,
             ["online"] = runtime.Sessions.FindOnlineByActor(ctx.ActorId) is not null,
             ["banned"] = runtime.Accounts.IsBanned(ctx.ActorId, ctx.AccountKey),
-            ["mail"] = acc?.Mail ?? J.Str(sprops.Get("17")),
+            ["mail"] = acc?.Mail ?? sprops.Str("17"),
             ["lastLogin"] = acc?.LastLogin ?? props.Int(PlayerState.Key(Consts.PROP_LASTLOGIN)),
-            ["lastIp"] = acc?.LastIp ?? J.Str(sprops.Get("15")),
+            ["lastIp"] = acc?.LastIp ?? sprops.Str("15"),
             ["profile"] = new OrderedMap
             {
-                ["nickname"] = J.Str(sprops.Get("2")),
+                ["nickname"] = sprops.Str("2"),
                 ["level"] = props.Int("8", 1),
                 ["exp"] = props.Int("9"),
                 ["headIcon"] = props.Int("3"),
@@ -390,6 +396,7 @@ public sealed class GmService(ServerRuntime runtime)
         var ctx = ResolveContext(actorId);
         if (ctx is null) return new(false, $"未找到玩家 {actorId}", false, 0);
 
+        string? updatedNick = null;
         var frames = StateAccess.Run(() =>
         {
             var data = ctx.State.Data;
@@ -399,12 +406,16 @@ public sealed class GmService(ServerRuntime runtime)
             var push = new List<GachaEngine.Message>();
             var propsChanged = false;
             var itemsChanged = false;
+            var levelChanged = false;
             var logicDelta = new OrderedMap();
+            var prevLevel = props.Int(PlayerState.Key(Consts.P_LEVEL), ActorLevelTable.MinLevel);
 
             if (level.HasValue)
             {
-                props[PlayerState.Key(Consts.P_LEVEL)] = Math.Clamp(level.Value, ActorLevelTable.MinLevel, ActorLevelTable.MaxLevel);
+                var clampedLv = Math.Clamp(level.Value, ActorLevelTable.MinLevel, ActorLevelTable.MaxLevel);
+                props[PlayerState.Key(Consts.P_LEVEL)] = clampedLv;
                 propsChanged = true;
+                levelChanged = clampedLv != prevLevel;
             }
             if (exp.HasValue)
             {
@@ -418,6 +429,7 @@ public sealed class GmService(ServerRuntime runtime)
                 {
                     sprops["2"] = trimmed;
                     propsChanged = true;
+                    updatedNick = trimmed;
                 }
             }
             if (avatar.HasValue && avatar.Value >= 0)
@@ -444,10 +456,23 @@ public sealed class GmService(ServerRuntime runtime)
             if (stamina.HasValue && stamina.Value >= 0)
             {
                 var current = PlayerState.Item(data, ActorLevelTable.ItemStamina);
-                data.Map("items")[PlayerState.Key(ActorLevelTable.ItemStamina)] = new List<object?> { stamina.Value, current[1] };
+                var clampedStamina = Math.Min(stamina.Value, Consts.ITEM_MAX_DEFAULT);
+                data.Map("items")[PlayerState.Key(ActorLevelTable.ItemStamina)] = new List<object?> { clampedStamina, current[1] };
                 EnergyService.SyncTimerAfterChange(data, NowUnix);
                 logicDelta[PlayerState.Key(Consts.LOGIC_ENERGY_RECOVER_TIME)] = logic.Int(PlayerState.Key(Consts.LOGIC_ENERGY_RECOVER_TIME));
                 itemsChanged = true;
+            }
+            else if (levelChanged && EnergyService.SyncTimerAfterChange(data, NowUnix))
+            {
+                logicDelta[PlayerState.Key(Consts.LOGIC_ENERGY_RECOVER_TIME)] = logic.Int(PlayerState.Key(Consts.LOGIC_ENERGY_RECOVER_TIME));
+            }
+
+            List<(long Id, long Level)>? unlockedSkills = null;
+            if (levelChanged && props.Int(PlayerState.Key(Consts.P_LEVEL), ActorLevelTable.MinLevel) > prevLevel)
+            {
+                var newlyUnlocked = PlayerSkillService.SyncUnlockedByActorLevel(data);
+                if (newlyUnlocked.Count > 0)
+                    unlockedSkills = newlyUnlocked;
             }
 
             ctx.State.SaveUnderLock();
@@ -458,14 +483,16 @@ public sealed class GmService(ServerRuntime runtime)
                 push.Add(new(12, Messages.BuildMid12ForState(data)));
             if (logicDelta.Count > 0)
                 push.Add(new(15, Messages.BuildMid15(logicDelta, isAll: 0)));
+            if (unlockedSkills is { Count: > 0 })
+                push.Add(new(44, Messages.BuildMid44ActorPlayerSkill(clear: false, unlockedSkills)));
             return push;
         });
 
-        if (nickname is { Length: > 0 })
-            runtime.Accounts.UpdateNicknameIfPresent(actorId, nickname.Trim());
+        if (updatedNick is not null)
+            runtime.Accounts.UpdateNicknameIfPresent(ctx.ActorId, updatedNick);
 
-        var (online, pushed) = await PushFramesToActorAsync(actorId, frames, ct);
-        runtime.Log.Write($"[gm-web] profile actor={actorId} lv={level} nick={nickname} guide={guide} stamina={stamina} online={PyFormat.Bool(online)}");
+        var (online, pushed) = await PushFramesToActorAsync(ctx.ActorId, frames, ct);
+        runtime.Log.Write($"[gm-web] profile actor={ctx.ActorId} lv={level} nick={updatedNick} guide={guide} stamina={stamina} online={PyFormat.Bool(online)}");
         return new(true, BuildResultMessage("玩家档案已更新", online, pushed), online, pushed);
     }
 
@@ -475,19 +502,26 @@ public sealed class GmService(ServerRuntime runtime)
         if (ctx is null) return new(false, $"未找到玩家 {actorId}", false, 0);
 
         var snap = ctx.State.Snapshot();
-        var nick = J.Str(snap.Map("sprops").Get("2"));
-        var ok = runtime.Accounts.SetBannedEnsureRecord(actorId, banned, ctx.AccountKey, nick);
+        var nick = snap.Map("sprops").Str("2");
+        var ok = runtime.Accounts.SetBannedEnsureRecord(ctx.ActorId, banned, ctx.AccountKey, nick);
         if (!ok) return new(false, "更新封禁状态失败", false, 0);
+
+        var effectiveBanned = runtime.Accounts.IsBanned(ctx.ActorId, ctx.AccountKey);
+        if (!banned && effectiveBanned)
+        {
+            return new(false, $"账号 {ctx.ActorId} 仍位于 auth.json 静态封禁名单中，请先从 auth.json 移除后再解封", false, 0,
+                new OrderedMap { ["banned"] = true, ["kicked"] = false });
+        }
 
         var kicked = false;
         if (banned)
-            kicked = await runtime.Sessions.KickActorAsync(actorId, Consts.DR_ACCOUNT_IS_BAN, revokeLoginKey: true);
+            kicked = await runtime.Sessions.KickActorAsync(ctx.ActorId, Consts.DR_ACCOUNT_IS_BAN, revokeLoginKey: true);
 
-        runtime.Log.Write($"[gm-web] ban actor={actorId} banned={PyFormat.Bool(banned)} kicked={PyFormat.Bool(kicked)}");
+        runtime.Log.Write($"[gm-web] ban actor={ctx.ActorId} banned={PyFormat.Bool(banned)} kicked={PyFormat.Bool(kicked)}");
         var msg = banned
-            ? (kicked ? $"已封禁账号 {actorId} 并立即踢下线" : $"已封禁账号 {actorId}（当前离线）")
-            : $"已解封账号 {actorId}";
-        return new(true, msg, kicked, kicked ? 1 : 0, new OrderedMap { ["banned"] = banned, ["kicked"] = kicked });
+            ? (kicked ? $"已封禁账号 {ctx.ActorId} 并立即踢下线" : $"已封禁账号 {ctx.ActorId}（当前离线）")
+            : $"已解封账号 {ctx.ActorId}";
+        return new(true, msg, kicked, kicked ? 1 : 0, new OrderedMap { ["banned"] = effectiveBanned, ["kicked"] = kicked });
     }
 
     // ------------------------------------------------------------------
@@ -509,12 +543,17 @@ public sealed class GmService(ServerRuntime runtime)
         if (normalizedMode is not ("add" or "set"))
             return new(false, $"不支持的操作模式: {mode}", false, 0);
 
+        if (entries.Any(e => e.Id == ActorLevelTable.ItemActorExp && (normalizedMode == "set" || e.Count < 0)))
+            return new(false, "指挥官经验 (ID 1000) 不支持设为指定值或扣除，请使用“指挥官档案”页调整等级/经验", false, 0);
+
         var frames = StateAccess.Run(() =>
         {
             var data = ctx.State.Data;
             var grantedPopup = new List<(long Id, long Count)>();
             var expUpdated = false;
+            var energyAffected = false;
             var addedChars = new List<long>();
+            var prevLevel = data.Map("props").Int(PlayerState.Key(Consts.P_LEVEL), ActorLevelTable.MinLevel);
 
             foreach (var (id, rawCount) in entries)
             {
@@ -524,14 +563,16 @@ public sealed class GmService(ServerRuntime runtime)
                     if (rawCount == 0) continue;
                     if (id == ActorLevelTable.ItemActorExp && rawCount > 0)
                     {
-                        PlayerState.AddActorExp(data, rawCount);
+                        var safeExp = Math.Min(rawCount, Consts.ITEM_MAX_DEFAULT);
+                        PlayerState.AddActorExp(data, safeExp);
                         expUpdated = true;
-                        grantedPopup.Add((id, rawCount));
+                        energyAffected = true;
+                        grantedPopup.Add((id, safeExp));
                     }
                     else if (runtime.Cultivation.HasCharacter(id) && rawCount > 0)
                     {
                         var grants = runtime.Cultivation.GrantCharacterCopies(
-                            data, id, rawCount, grantDefaultSkin: true,
+                            data, id, Math.Min(rawCount, 999L), grantDefaultSkin: true,
                             (dupId, dupCnt) => PlayerState.AddItem(data, dupId, dupCnt),
                             out var unlockedNew);
                         if (unlockedNew && !addedChars.Contains(id)) addedChars.Add(id);
@@ -540,20 +581,39 @@ public sealed class GmService(ServerRuntime runtime)
                     else
                     {
                         var cur = PlayerState.ItemCount(data, id);
-                        var delta = rawCount < 0 ? Math.Max(rawCount, -cur) : rawCount;
+                        long delta;
+                        if (rawCount < 0)
+                            delta = Math.Max(rawCount, -cur);
+                        else
+                            delta = Math.Min(rawCount, Math.Max(0L, Consts.ITEM_MAX_DEFAULT - cur));
                         if (delta != 0)
                         {
                             PlayerState.AddItem(data, id, delta);
                             if (delta > 0) grantedPopup.Add((id, delta));
+                            if (id == ActorLevelTable.ItemStamina) energyAffected = true;
                         }
                     }
                 }
                 else
                 {
-                    var target = Math.Max(0L, rawCount);
+                    var target = Math.Clamp(rawCount, 0L, Consts.ITEM_MAX_DEFAULT);
                     var current = PlayerState.Item(data, id);
                     data.Map("items")[PlayerState.Key(id)] = new List<object?> { target, current[1] };
+                    if (id == ActorLevelTable.ItemStamina) energyAffected = true;
                 }
+            }
+
+            var logicDelta = new OrderedMap();
+            if (energyAffected && EnergyService.SyncTimerAfterChange(data, NowUnix))
+            {
+                logicDelta[PlayerState.Key(Consts.LOGIC_ENERGY_RECOVER_TIME)] =
+                    data.Map("logic").Int(PlayerState.Key(Consts.LOGIC_ENERGY_RECOVER_TIME));
+            }
+            List<(long Id, long Level)>? unlockedSkills = null;
+            if (expUpdated && data.Map("props").Int(PlayerState.Key(Consts.P_LEVEL), ActorLevelTable.MinLevel) > prevLevel)
+            {
+                var newlyUnlocked = PlayerSkillService.SyncUnlockedByActorLevel(data);
+                if (newlyUnlocked.Count > 0) unlockedSkills = newlyUnlocked;
             }
 
             ctx.State.SaveUnderLock();
@@ -564,13 +624,17 @@ public sealed class GmService(ServerRuntime runtime)
             push.Add(new(12, Messages.BuildMid12ForState(data)));
             if (expUpdated)
                 push.Add(new(11, Messages.BuildMid11(data.Map("props"), data.Map("sprops"), 1)));
+            if (logicDelta.Count > 0)
+                push.Add(new(15, Messages.BuildMid15(logicDelta, isAll: 0)));
+            if (unlockedSkills is { Count: > 0 })
+                push.Add(new(44, Messages.BuildMid44ActorPlayerSkill(clear: false, unlockedSkills)));
             if (addedChars.Count > 0)
                 push.Add(new(13, Messages.BuildMid13(data.Map("chars"), PlayerState.AllVehiclesRaw(data), 0, addedChars.ToArray())));
             return push;
         });
 
-        var (online, pushed) = await PushFramesToActorAsync(actorId, frames, ct);
-        runtime.Log.Write($"[gm-web] items actor={actorId} mode={normalizedMode} count={entries.Count} online={PyFormat.Bool(online)}");
+        var (online, pushed) = await PushFramesToActorAsync(ctx.ActorId, frames, ct);
+        runtime.Log.Write($"[gm-web] items actor={ctx.ActorId} mode={normalizedMode} count={entries.Count} online={PyFormat.Bool(online)}");
         return new(true, BuildResultMessage($"道具操作已完成（共 {entries.Count} 项）", online, pushed), online, pushed);
     }
 
@@ -626,7 +690,7 @@ public sealed class GmService(ServerRuntime runtime)
         long? level,
         long? breakLevel,
         long? awakeLevel,
-        long[]? skills,
+        long?[]? skills,
         long? likabilityLevel,
         long? skinId,
         CancellationToken ct)
@@ -697,7 +761,8 @@ public sealed class GmService(ServerRuntime runtime)
                     if (skills is { Length: > 0 })
                     {
                         for (var i = 0; i < Math.Min(3, skills.Length); i++)
-                            sk[i] = Math.Clamp(skills[i], 1L, cult.GetMaxSkillLevel(cid, i));
+                            if (skills[i].HasValue)
+                                sk[i] = Math.Clamp(skills[i]!.Value, 1L, cult.GetMaxSkillLevel(cid, i));
                     }
                     if (skinId.HasValue && skinId.Value >= 1)
                     {
@@ -838,7 +903,20 @@ public sealed class GmService(ServerRuntime runtime)
             if (count > 0)
             {
                 var lastId = data.Int("lastEnterId");
-                push.Add(new(18, Messages.BuildMid18(levels, isAll: 1, lastEnterId: lastId)));
+                var starRewards = runtime.Options.TutorialReward != 0;
+                var chapterCounts = starRewards
+                    ? StageState.GetChapterCounts(data).Select(c => (c.ChapterId, c.DayCount, c.WeeklyEnergyCount)).ToArray()
+                    : null;
+                push.Add(new(18, Messages.BuildMid18(
+                    levels,
+                    isAll: 1,
+                    lastEnterId: lastId,
+                    lastEnterTime: lastId != 0 ? NowUnix : 0,
+                    collectState: starRewards ? id => LevelStarRewardService.CollectState(data, id) : null,
+                    groups: starRewards ? LevelStarRewardService.ClaimedGroups(data) : null,
+                    dayPassCount: starRewards ? id => StageState.LevelDayCount(data, id) : null,
+                    sweepDayPassCount: starRewards ? id => StageState.LevelSweepDayCount(data, id) : null,
+                    chapterCounts: chapterCounts is { Length: > 0 } ? chapterCounts : null)));
             }
             return (count, push);
         });
@@ -858,7 +936,22 @@ public sealed class GmService(ServerRuntime runtime)
     {
         var ctx = ResolveContext(actorId);
         if (ctx is null) return null;
-        return ctx.Mail.Load();
+        var list = ctx.Mail.Load();
+        var result = new List<object?>(list.Count);
+        foreach (var entry in list)
+        {
+            if (entry is OrderedMap map)
+            {
+                var copy = StateAccess.Clone(map);
+                copy["idStr"] = J.UInt(copy.Get("id")).ToString(CultureInfo.InvariantCulture);
+                result.Add(copy);
+            }
+            else
+            {
+                result.Add(entry);
+            }
+        }
+        return result;
     }
 
     public async Task<GmActionResult> SendMailAsync(
@@ -892,7 +985,7 @@ public sealed class GmService(ServerRuntime runtime)
             var (mailId, mid31, mid33) = ctx.Mail.AddCustomMail(tpl, cleanTitle, cleanBody, items, NowUnix, lifetimeSec);
             lastMailId = mailId;
             sentAccounts++;
-            var (online, _) = await PushFramesToActorAsync(tid, [new(31, mid31), new(33, mid33)], ct);
+            var (online, _) = await PushFramesToActorAsync(ctx.ActorId, [new(31, mid31), new(33, mid33)], ct);
             if (online) pushedOnline++;
         }
 
@@ -900,7 +993,13 @@ public sealed class GmService(ServerRuntime runtime)
         runtime.Log.Write($"[gm-web] mail-send all={PyFormat.Bool(sendAll)} target={actorId} sent={sentAccounts} onlinePushed={pushedOnline} title='{cleanTitle}' items={items.Count}");
         return new(true, $"邮件已发送至 {sentAccounts} 个账号（在线即时推送 {pushedOnline} 人）",
             pushedOnline > 0, pushedOnline,
-            new OrderedMap { ["sent"] = (long)sentAccounts, ["onlinePushed"] = (long)pushedOnline, ["mailId"] = lastMailId });
+            new OrderedMap
+            {
+                ["sent"] = (long)sentAccounts,
+                ["onlinePushed"] = (long)pushedOnline,
+                ["mailId"] = lastMailId,
+                ["mailIdStr"] = unchecked((ulong)lastMailId).ToString(CultureInfo.InvariantCulture),
+            });
     }
 
     public async Task<GmActionResult> DeleteMailAsync(long actorId, ulong mailId, bool forceAll, CancellationToken ct)
@@ -909,8 +1008,8 @@ public sealed class GmService(ServerRuntime runtime)
         if (ctx is null) return new(false, $"未找到玩家 {actorId}", false, 0);
         var (deleted, mid31, mid33) = ctx.Mail.GmDelete(mailId, forceAll);
         var (online, pushed) = deleted > 0
-            ? await PushFramesToActorAsync(actorId, [new(31, mid31), new(33, mid33)], ct)
-            : (runtime.Sessions.FindOnlineByActor(actorId) is not null, 0);
+            ? await PushFramesToActorAsync(ctx.ActorId, [new(31, mid31), new(33, mid33)], ct)
+            : (runtime.Sessions.FindOnlineByActor(ctx.ActorId) is not null, 0);
         runtime.Log.Write($"[gm-web] mail-delete actor={actorId} mailId={mailId} forceAll={PyFormat.Bool(forceAll)} deleted={deleted}");
         return new(true, BuildResultMessage($"已删除 {deleted} 封邮件", online, pushed), online, pushed,
             new OrderedMap { ["deleted"] = (long)deleted });
@@ -923,6 +1022,8 @@ public sealed class GmService(ServerRuntime runtime)
             ["title"] = c.Title,
             ["expireUnix"] = c.ExpireUnix,
             ["isBuiltin"] = c.IsBuiltin,
+            ["isCustomOverride"] = c.IsCustomOverride,
+            ["canDelete"] = !c.IsBuiltin || c.IsCustomOverride,
             ["rewards"] = c.Rewards.Select(r => (object?)new OrderedMap
             {
                 ["id"] = r.Id,
@@ -960,7 +1061,7 @@ public sealed class GmService(ServerRuntime runtime)
             pools.Add(new OrderedMap
             {
                 ["id"] = pid,
-                ["name"] = J.Str(row.Get("name")),
+                ["name"] = row.Str("name"),
                 ["gachaGroup"] = row.Int("gachaGroup"),
                 ["upCharacter"] = row.Int("up_character"),
                 ["pityLimit"] = row.Int("pityLimit", 60),
@@ -989,6 +1090,7 @@ public sealed class GmService(ServerRuntime runtime)
     {
         if (!runtime.Gacha.SaveActivePools(poolIds))
             return new(false, "请至少选择一个有效的卡池 ID", false, 0);
+        runtime.HotUpdate.SyncWatchedFileHash("gacha.json");
 
         var pushed = 0;
         foreach (var s in runtime.Sessions.SnapshotOnlineSessions())
@@ -1012,24 +1114,43 @@ public sealed class GmService(ServerRuntime runtime)
         {
             var data = ctx.State.Data;
             var pity = (OrderedMap)data.SetDefault("rafflePity", new OrderedMap())!;
+            byte[] body21;
             if (poolId > 0)
             {
                 pity.Remove(PlayerState.Key(poolId));
                 var pool = runtime.Gacha.GetPool(poolId);
                 var group = pool?.Int("gachaGroup") ?? 0;
                 if (group is 2 or 3 or 5)
+                {
                     pity.Remove($"_group_{group}_pityLeft");
+                    foreach (var k in pity.Keys.ToArray())
+                    {
+                        if (k.StartsWith('_') || !long.TryParse(k, NumberStyles.Integer, CultureInfo.InvariantCulture, out var siblingId))
+                            continue;
+                        if (runtime.Gacha.GetPool(siblingId)?.Int("gachaGroup") == group && pity.Get(k) is OrderedMap sp)
+                        {
+                            var sPool = runtime.Gacha.GetPool(siblingId);
+                            var sLimit = sPool?.Int("pityLimit", 60) ?? 60;
+                            var sFirst = sPool?.Int("firstPityLimit", sLimit) ?? sLimit;
+                            sp["pityLeft"] = sFirst;
+                            sp["guaranteedUp"] = false;
+                            sp["firstPityDone"] = sFirst == sLimit;
+                        }
+                    }
+                }
+                body21 = runtime.Gacha.BuildMid21UnderLock(ctx.State);
             }
             else
             {
                 pity.Clear();
+                body21 = runtime.Gacha.BuildMid21UnderLock(ctx.State);
+                pity.Clear();
             }
-            var body21 = runtime.Gacha.BuildMid21UnderLock(ctx.State);
             ctx.State.SaveUnderLock();
             return new GachaEngine.Message(21, body21);
         });
 
-        var (online, pushed) = await PushFramesToActorAsync(actorId, [frame], ct);
+        var (online, pushed) = await PushFramesToActorAsync(ctx.ActorId, [frame], ct);
         runtime.Log.Write($"[gm-web] gacha-reset-pity actor={actorId} poolId={poolId} online={PyFormat.Bool(online)}");
         var msg = poolId > 0 ? $"已重置玩家 {actorId} 在卡池 #{poolId} 的保底记录" : $"已清空玩家 {actorId} 的全部卡池保底记录";
         return new(true, BuildResultMessage(msg, online, pushed), online, pushed);

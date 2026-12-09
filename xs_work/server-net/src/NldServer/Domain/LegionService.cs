@@ -228,6 +228,7 @@ public sealed partial class LegionService
             _legions[id] = lg;
             _actorToLegion[actorId] = id;
             RemoveActorFromAllAppliesLocked(actorId);
+            ClearMercenaryOnJoinLocked(actorId);
             if (saveEnabled) SaveLocked();
 
             var frames = new GachaEngine.Message[]
@@ -314,6 +315,7 @@ public sealed partial class LegionService
                 });
                 _actorToLegion[actorId] = lg.Id;
                 RemoveActorFromAllAppliesLocked(actorId);
+                ClearMercenaryOnJoinLocked(actorId);
                 RecordActorApplyStatusLocked(actorId, lg.Id, Consts.LEGION_EXAMINE_JOINED, nowSec);
                 AppendLogLocked(lg, 3, $"{profile.Nickname} 加入了军团", nowSec);
                 if (saveEnabled) SaveLocked();
@@ -355,6 +357,8 @@ public sealed partial class LegionService
             return Fail(77, Consts.OP_LEGION_EXAMINE_STATUS_ERROR, $"[legion] examine invalid status={req.Status}");
 
         var targetProfile = SnapshotActorProfile(req.ActorId);
+        (long MailTarget, string MailLegionName, long MailTime)? pendingMail = null;
+        LegionReply reply;
         lock (_gate)
         {
             if (!TryGetActorLegionLocked(actorId, out var lg))
@@ -388,18 +392,19 @@ public sealed partial class LegionService
                 });
                 _actorToLegion[req.ActorId] = lg.Id;
                 RemoveActorFromAllAppliesLocked(req.ActorId);
+                ClearMercenaryOnJoinLocked(req.ActorId);
                 RecordActorApplyStatusLocked(req.ActorId, lg.Id, Consts.LEGION_EXAMINE_PASS, nowSec);
                 AppendLogLocked(lg, 3, $"{targetProfile.Nickname} 加入了军团", nowSec);
                 if (saveEnabled) SaveLocked();
 
-                _mailLookup(req.ActorId)?.AddSystemMail(3000111L, "入团通知", $"您已成功加入军团「{lg.Name}」。", [], nowSec);
+                pendingMail = (req.ActorId, lg.Name, nowSec);
 
                 var body82 = BuildMid82Locked(lg);
                 var body83 = BuildMid83Locked(lg, true);
                 var body84 = BuildMid84Locked(lg, true);
                 var body85 = BuildMid85Locked(lg, true);
                 pushes.Add(new(req.ActorId, [new(82, body82), new(83, body83), new(84, body84), new(96, []), new(88, BuildMid88Locked(req.ActorId))]));
-                return new(Consts.OP_OK,
+                reply = new(Consts.OP_OK,
                     [new(83, body83), new(85, body85), new(84, body84), new(10, Messages.BuildMid10(77, Consts.OP_OK))],
                     pushes.ToArray(),
                     $"[legion] examine PASS target={req.ActorId} -> legion={lg.Id}");
@@ -411,12 +416,15 @@ public sealed partial class LegionService
                 if (saveEnabled) SaveLocked();
 
                 pushes.Add(new(req.ActorId, [new(88, BuildMid88Locked(req.ActorId))]));
-                return new(Consts.OP_OK,
+                reply = new(Consts.OP_OK,
                     [new(85, BuildMid85Locked(lg, true)), new(10, Messages.BuildMid10(77, Consts.OP_OK))],
                     pushes.ToArray(),
                     $"[legion] examine REJECT target={req.ActorId} legion={lg.Id}");
             }
         }
+        if (pendingMail is { } pm)
+            _mailLookup(pm.MailTarget)?.AddSystemMail(3000111L, "入团通知", $"您已成功加入军团「{pm.MailLegionName}」。", [], pm.MailTime);
+        return reply;
     }
 
     /// <summary><c>mid=78 Clt_Lg_QuitLegion</c>：退出军团（若团长退出且仅剩本人则解散军团，否则顺位交接团长）。</summary>
@@ -435,6 +443,18 @@ public sealed partial class LegionService
             var pushes = new List<RemotePush>();
             if (lg.Members.Count == 0)
             {
+                // 解散军团时释放所有已雇佣的雇佣兵并清理战场引用，防止雇佣兵永久卡死
+                foreach (var mercId in lg.Hiring.MercenaryActorIds)
+                {
+                    if (_mercenaries.TryGetValue(mercId, out var mercRec) && mercRec.HiredByLegionId == lg.Id)
+                    {
+                        mercRec.HiredByLegionId = 0;
+                        pushes.Add(new(mercId, [new(127, BuildMid127Locked(mercId))]));
+                    }
+                }
+                lg.Hiring.MercenaryActorIds.Clear();
+                lg.Hiring.ApplicantActorIds.Clear();
+                _battlefieldsByLegion.Remove(lg.Id);
                 _legions.Remove(lg.Id);
             }
             else
@@ -515,6 +535,8 @@ public sealed partial class LegionService
         if (targetActorId == actorId)
             return Fail(80, Consts.OP_LEGION_DISMISS_SELF_ERROR, "[legion] dismiss self rejected");
 
+        (long MailTarget, string MailLegionName, long MailTime)? pendingMail = null;
+        LegionReply reply;
         lock (_gate)
         {
             if (!TryGetActorLegionLocked(actorId, out var lg))
@@ -534,16 +556,19 @@ public sealed partial class LegionService
             AppendLogLocked(lg, 6, $"移除了成员 {targetActorId}", nowSec);
             if (saveEnabled) SaveLocked();
 
-            _mailLookup(targetActorId)?.AddSystemMail(3000112L, "军团移出通知", $"您已被移出军团「{lg.Name}」。", [], nowSec);
+            pendingMail = (targetActorId, lg.Name, nowSec);
 
             var body83 = BuildMid83Locked(lg, true);
             var pushes = new List<RemotePush> { new(targetActorId, [new(97, []), new(88, BuildMid88Locked(targetActorId))]) };
             pushes.AddRange(NotifyOtherMembersLocked(lg, actorId, [new(83, body83)]));
-            return new(Consts.OP_OK,
+            reply = new(Consts.OP_OK,
                 [new(83, body83), new(84, BuildMid84Locked(lg, true)), new(10, Messages.BuildMid10(80, Consts.OP_OK))],
                 pushes.ToArray(),
                 $"[legion] dismiss target={targetActorId} from legion={lg.Id}");
         }
+        if (pendingMail is { } pm)
+            _mailLookup(pm.MailTarget)?.AddSystemMail(3000112L, "军团移出通知", $"您已被移出军团「{pm.MailLegionName}」。", [], pm.MailTime);
+        return reply;
     }
 
     /// <summary><c>mid=81 Clt_Lg_GetMyLegionInfo</c>：拉取我的军团完整数据。</summary>
@@ -709,18 +734,30 @@ public sealed partial class LegionService
 
     private sealed record ActorProfileSnap(long ActorId, string Nickname, long Level, long HeadIcon, long LastLogin, long LastLogout);
 
+    private void ClearMercenaryOnJoinLocked(long actorId)
+    {
+        if (_mercenaries.Remove(actorId))
+        {
+            foreach (var l in _legions.Values)
+            {
+                l.Hiring.ApplicantActorIds.Remove(actorId);
+                l.Hiring.MercenaryActorIds.Remove(actorId);
+            }
+        }
+    }
+
     private ActorProfileSnap SnapshotActorProfile(long actorId)
     {
         var st = _stateLookup(actorId);
-        if (st is null) return new(actorId, $"准将{actorId}", 1L, 100001L, 0L, 0L);
+        if (st is null) return new(actorId, $"准将{actorId}", 1L, 10000101L, 0L, 0L);
         var snap = st.Snapshot();
         var props = snap.Map("props");
         var sprops = snap.Map("sprops");
-        var nick = J.Str(sprops.Get("2"));
+        var nick = sprops.Str("2");
         if (nick.Length == 0) nick = $"准将{actorId}";
         var lv = Math.Max(1L, props.Int(PlayerState.Key(Consts.P_LEVEL), 1L));
-        var head = props.Int(PlayerState.Key(Consts.PROP_HEADICON), 100001L);
-        return new(actorId, nick, lv, head > 0 ? head : 100001L,
+        var head = props.Int(PlayerState.Key(Consts.PROP_HEADICON), 10000101L);
+        return new(actorId, nick, lv, head > 0 ? head : 10000101L,
             props.Int(PlayerState.Key(Consts.PROP_LASTLOGIN)),
             props.Int(PlayerState.Key(Consts.PROP_LOGOUT_TIME)));
     }
@@ -810,6 +847,34 @@ public sealed partial class LegionService
                     if (rec.ActorId > 0) _mercenaries[rec.ActorId] = rec;
                 }
             }
+            if (root.Get("actorApplies") is OrderedMap aaMap)
+            {
+                foreach (var (ak, av) in aaMap)
+                {
+                    if (!long.TryParse(ak, out var aid) || av is not List<object?> al) continue;
+                    var applyList = new List<ActorApplyStatus>();
+                    foreach (var ae in al)
+                    {
+                        if (ae is OrderedMap am)
+                            applyList.Add(new ActorApplyStatus { LegionId = am.Int("legionId"), Status = (int)am.Int("status"), OpTime = am.Int("time") });
+                    }
+                    if (applyList.Count > 0) _actorApplies[aid] = applyList;
+                }
+            }
+            if (root.Get("battleLogs") is List<object?> blList)
+            {
+                foreach (var be in blList)
+                {
+                    if (be is not OrderedMap bm) continue;
+                    _battleLogs.Add(new Messages.LbLogInfo(
+                        bm.Int("id"), bm.Int("time"),
+                        bm.Int("legionAId"), bm.Str("legionAName"), bm.Int("legionAIcon"), bm.Int("scoreA"), bm.Int("scoreTimeA"),
+                        bm.Int("legionBId"), bm.Str("legionBName"), bm.Int("legionBIcon"), bm.Int("scoreB"), bm.Int("scoreTimeB"),
+                        (int)bm.Int("winCamp")));
+                }
+                if (_battleLogs.Count > 0)
+                    _nextBattlefieldId = Math.Max(_nextBattlefieldId, _battleLogs.Max(x => x.BattlefieldId) + 1);
+            }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or FormatException) { }
     }
@@ -874,11 +939,41 @@ public sealed partial class LegionService
             ["killNum"] = m.KillNum,
         }).ToList();
 
+        var actorAppliesMap = new OrderedMap();
+        foreach (var (aid, list) in _actorApplies.OrderBy(kv => kv.Key))
+        {
+            if (list.Count == 0) continue;
+            actorAppliesMap[PlayerState.Key(aid)] = list.Select(a => (object?)new OrderedMap
+            {
+                ["legionId"] = a.LegionId,
+                ["status"] = (long)a.Status,
+                ["time"] = a.OpTime,
+            }).ToList();
+        }
+        var battleLogsArr = _battleLogs.Select(b => (object?)new OrderedMap
+        {
+            ["id"] = b.BattlefieldId,
+            ["time"] = b.StartTime,
+            ["legionAId"] = b.IdA,
+            ["legionAName"] = b.NameA,
+            ["legionAIcon"] = b.IconA,
+            ["scoreA"] = b.ScoreA,
+            ["scoreTimeA"] = b.ScoreTimeA,
+            ["legionBId"] = b.IdB,
+            ["legionBName"] = b.NameB,
+            ["legionBIcon"] = b.IconB,
+            ["scoreB"] = b.ScoreB,
+            ["scoreTimeB"] = b.ScoreTimeB,
+            ["winCamp"] = (long)b.WinCamp,
+        }).ToList();
+
         var root = new OrderedMap
         {
             ["nextLegionId"] = _nextLegionId,
             ["legions"] = legionsArr,
             ["mercenaries"] = mercsArr,
+            ["actorApplies"] = actorAppliesMap,
+            ["battleLogs"] = battleLogsArr,
         };
         StateAccess.WriteAtomic(_storePath, root, 1);
     }

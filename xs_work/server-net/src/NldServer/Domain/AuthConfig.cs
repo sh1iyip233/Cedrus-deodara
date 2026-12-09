@@ -88,7 +88,7 @@ public sealed class AuthConfig
         var hbTimeout = root.ContainsKey("heartbeatTimeoutSeconds") ? (int)root.Int("heartbeatTimeoutSeconds", DefaultHeartbeatTimeoutSeconds) : DefaultHeartbeatTimeoutSeconds;
         var maxOnline = root.ContainsKey("maxOnlinePlayers") ? (int)root.Int("maxOnlinePlayers", 0) : 0;
         var serverOpen = !root.ContainsKey("serverOpen") || J.Truth(root.Get("serverOpen"));
-        var secret = J.Str(root.Get("tokenSecret"));
+        var secret = root.Str("tokenSecret").Trim();
         if (secret.Length == 0)
             secret = fallbackSecret is { Length: > 0 } ? fallbackSecret : GenerateSecret();
 
@@ -96,7 +96,7 @@ public sealed class AuthConfig
         if (root.Get("bannedAccounts") is List<object?> baList)
             foreach (var item in baList)
             {
-                var s = J.Str(item).Trim();
+                var s = J.OptStr(item).Trim();
                 if (s.Length > 0) bannedAccounts.Add(s);
             }
 
@@ -122,6 +122,20 @@ public sealed class AuthConfig
             bannedAccounts.ToFrozenSet(StringComparer.OrdinalIgnoreCase),
             bannedIds.ToFrozenSet());
     }
+
+    public AuthConfig WithTokenSecret(string secret) => new(
+        FilePath,
+        IsLoadedFromFile,
+        StrictAuth,
+        AllowAutoRegister,
+        TokenTtlSeconds,
+        ReloginWindowSeconds,
+        HeartbeatTimeoutSeconds,
+        MaxOnlinePlayers,
+        ServerOpen,
+        secret is { Length: > 0 } ? secret : TokenSecret,
+        BannedAccounts,
+        BannedActorIds);
 
     internal static string GenerateSecret() =>
         Convert.ToHexString(RandomNumberGenerator.GetBytes(32)).ToLowerInvariant();

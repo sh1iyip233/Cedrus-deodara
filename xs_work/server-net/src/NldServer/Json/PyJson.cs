@@ -9,7 +9,12 @@ public static class PyJson
     public sealed record IntegerText(string Digits);
     private static readonly UTF8Encoding StrictUtf8 = new(false, true);
     public static object? Loads(string json) => new Parser(json).Parse();
-    public static object? ReadFile(string path) => Loads(StrictUtf8.GetString(File.ReadAllBytes(path)));
+    public static object? ReadFile(string path)
+    {
+        var bytes = File.ReadAllBytes(path);
+        var offset = bytes.Length >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF ? 3 : 0;
+        return Loads(StrictUtf8.GetString(bytes, offset, bytes.Length - offset));
+    }
     public static string Dumps(object? value, int indent = 1)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(indent);

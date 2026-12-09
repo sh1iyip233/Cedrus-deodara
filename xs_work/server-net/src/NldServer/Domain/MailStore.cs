@@ -13,16 +13,32 @@ public interface IMailSink
         IReadOnlyList<(long Id, long Count)> items, long nowSec, long lifetimeSeconds = 20 * 86400);
 }
 
-public sealed class MailStore(string dataDir, IClock clock, CultivationConfig? cultivation = null) : IMailSink
+public sealed class MailStore : IMailSink
 {
-    public string FilePath { get; } = Path.GetFullPath(Path.Combine(dataDir, "mails.json"));
+    private readonly IClock clock;
+    private CultivationConfig? cultivation;
+    public string FilePath { get; }
     private readonly List<object?> defaults = Consts.CreateDefaultMails();
+
+    public MailStore(string dataDir, IClock clock, CultivationConfig? cultivation = null)
+        : this(Path.GetFullPath(Path.Combine(dataDir, "mails.json")), clock, cultivation, isFullPath: true)
+    { }
+
+    private MailStore(string filePath, IClock clock, CultivationConfig? cultivation, bool isFullPath)
+    {
+        FilePath = isFullPath ? Path.GetFullPath(filePath) : Path.GetFullPath(Path.Combine(filePath, "mails.json"));
+        this.clock = clock;
+        this.cultivation = cultivation;
+    }
+
+    public void RefreshConfig(CultivationConfig? nextCultivation) => Volatile.Write(ref cultivation, nextCultivation);
 
     public static MailStore ForFile(string filePath, IClock clock, CultivationConfig? cultivation = null)
     {
-        var dir = Path.GetDirectoryName(Path.GetFullPath(filePath))!;
+        var full = Path.GetFullPath(filePath);
+        var dir = Path.GetDirectoryName(full)!;
         Directory.CreateDirectory(dir);
-        return new MailStore(dir, clock, cultivation);
+        return new MailStore(full, clock, cultivation, isFullPath: true);
     }
     private List<object?> LoadUnderLock()
     {
@@ -31,7 +47,7 @@ public sealed class MailStore(string dataDir, IClock clock, CultivationConfig? c
             try { var data = (OrderedMap)PyJson.ReadFile(FilePath)!; return J.Truth(data.Get("mails")) ? data.List("mails") : []; }
             catch (Exception) { }
         }
-        return defaults;
+        return StateAccess.Clone(defaults);
     }
     public List<object?> Load() => StateAccess.Run(() => StateAccess.Clone(LoadUnderLock()));
     public void Save(List<object?> mails) => StateAccess.Run(() => SaveUnderLock(mails));
@@ -119,8 +135,8 @@ public sealed class MailStore(string dataDir, IClock clock, CultivationConfig? c
     public void AddSystemMail(long mailTemplateId, string title, string body,
         IReadOnlyList<(long Id, long Count)> items, long nowSec, long lifetimeSeconds = 20 * 86400)
     {
-        if (items.Count == 0 && mailTemplateId is not (3000006 or 3000007)) return;
-        if (StateAccess.Gate.CurrentCount == 0)
+        if (items.Count == 0 && mailTemplateId is not (3000006 or 3000007 or 3000111 or 3000112 or 4000000)) return;
+        if (StateAccess.IsHeldByCurrentFlow)
         {
             AddSystemMailUnderLock(mailTemplateId, title, body, items, nowSec, lifetimeSeconds);
             return;
@@ -196,13 +212,13 @@ public sealed class MailStore(string dataDir, IClock clock, CultivationConfig? c
         if (deleted > 0) SaveUnderLock(remaining);
         return (deleted, BuildMid31UnderLock(), BuildMid33UnderLock(true));
     });
-    public ClaimResult Claim(PlayerState state, IReadOnlyCollection<ulong> ids) => StateAccess.Run(() =>
+    public ClaimResult Claim(PlayerState state, IReadOnlyCollection<ulong> ids, bool convertVehicles = false) => StateAccess.Run(() =>
     {
         if (ids.Count == 0) return new ClaimResult([], null, null);
         var mails = LoadUnderLock();
         return ClaimMatchingUnderLock(state, mails,
             mail => ids.Contains(J.UInt(mail.Get("id", 0L))) && mail.Int("status") != 2,
-            convertVehicles: false, includeMedalPos: false, saveEvenIfEmpty: true);
+            convertVehicles: convertVehicles, includeMedalPos: convertVehicles, saveEvenIfEmpty: !convertVehicles);
     });
 
     /// <summary>按邮件模板 id（如战令未领奖励补发邮件 <c>3000005</c>）领取所有未领邮件。</summary>
@@ -254,10 +270,11 @@ public sealed class MailStore(string dataDir, IClock clock, CultivationConfig? c
                         if (PlayerState.AddVehicle(state.Data, id, out var vRaw))
                             addedVehicles.Add(vRaw);
                         granted.Add((id, count));
+                        continue;
                     }
-                    else if (cultivation is { Strict: true } && cultivation.HasCharacter(id))
+                    else if (Volatile.Read(ref cultivation) is { Strict: true } cult && cult.HasCharacter(id))
                     {
-                        var copies = cultivation.GrantCharacterCopies(
+                        var copies = cult.GrantCharacterCopies(
                             state.Data,
                             id,
                             count,

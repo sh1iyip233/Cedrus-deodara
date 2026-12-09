@@ -165,7 +165,7 @@ public sealed class MiscService
             var claimed = data.Map("logic").Int(logicKey);
             var ownedChars = data.Map("chars");
             var ownedInFaction = faction.CharacterIds.Count(cid => ownedChars.ContainsKey(PlayerState.Key(cid)));
-            if (ownedInFaction <= 0 || claimed >= ownedInFaction)
+            if (ownedInFaction <= 0 || claimed > 0)
             {
                 var err = claimed > 0 ? Consts.OP_CHAR_COLLECT_ALREADY_CLAIMED : Consts.OP_CHAR_COLLECT_PARAM_ERROR;
                 return new MiscReply(err,
@@ -178,11 +178,11 @@ public sealed class MiscService
             {
                 foreach (var (rid, rcnt) in rewards)
                     PlayerState.AddItem(data, rid, rcnt, 0);
-                data.Map("logic")[logicKey] = (long)ownedInFaction;
+                data.Map("logic")[logicKey] = 1L;
                 state.SaveUnderLock();
             }
 
-            var logicDelta = new OrderedMap { [logicKey] = (long)ownedInFaction };
+            var logicDelta = new OrderedMap { [logicKey] = 1L };
             var frames = new List<GachaEngine.Message>
             {
                 new(23, Messages.BuildMid23(rewards, Consts.SRC_CHARACTER_COLLECT)),
@@ -254,7 +254,7 @@ public sealed class MiscService
                         var k = PlayerState.Key(rid);
                         if (!chars.ContainsKey(k))
                         {
-                            chars[k] = new List<object?> { 0L, 1L, 0L, 0L, 0L, 0L, 0L, 0L, 0L };
+                            chars[k] = PlayerState.NewCharacter();
                             addedChars = true;
                         }
                         else
@@ -308,15 +308,15 @@ public sealed class MiscService
                 $"[auth] adult auth invalid name len={name.Length}");
         }
 
-        if (!TryParseBirthYear(idCard, out var birthYear))
+        var now = _clock.UtcNow;
+        if (!TryParseBirthDate(idCard, now.Year, out var birthYear, out var birthMonth, out var birthDay))
         {
             return new(Consts.OP_IDENTITY_AUTH_IDNUM_ERROR,
                 [new(10, Messages.BuildMid10(62, Consts.OP_IDENTITY_AUTH_IDNUM_ERROR))],
                 $"[auth] adult auth invalid id len={idCard.Length}");
         }
 
-        var now = _clock.UtcNow;
-        var age = now.Year - birthYear;
+        var age = now.Year - birthYear - (now.Month < birthMonth || (now.Month == birthMonth && now.Day < birthDay) ? 1 : 0);
         var status = age >= 18 ? (long)Consts.AAS_ADULT : (long)Consts.AAS_UNDER_EIGHTEEN;
         var nowSec = _clock.UnixSeconds;
 
@@ -326,13 +326,14 @@ public sealed class MiscService
             var kStatus = PlayerState.Key(Consts.LOGIC_ADULT_AUTH_STATUS);
             var kTime = PlayerState.Key(Consts.LOGIC_ADULT_TIME);
             var kIdent = PlayerState.Key(Consts.LOGIC_IDENTITY_AUTH_STATUS);
+            var pi = $"local_{idCard[^Math.Min(4, idCard.Length)..]}";
             if (saveEnabled)
             {
                 var logic = data.Map("logic");
                 logic[kStatus] = status;
                 logic[kTime] = nowSec;
                 logic[kIdent] = status;
-                data.Map("sprops")[PlayerState.Key(Consts.PROP_AUTH_PI)] = $"local_{idCard[^Math.Min(4, idCard.Length)..]}";
+                data.Map("sprops")[PlayerState.Key(Consts.PROP_AUTH_PI)] = pi;
                 state.SaveUnderLock();
             }
 
@@ -342,8 +343,13 @@ public sealed class MiscService
                 [kTime] = nowSec,
                 [kIdent] = status,
             };
+            var spropsDelta = new OrderedMap { [PlayerState.Key(Consts.PROP_AUTH_PI)] = pi };
             return new MiscReply(Consts.OP_OK,
-                [new(15, Messages.BuildMid15(delta, isAll: 0)), new(10, Messages.BuildMid10(62, Consts.OP_OK))],
+                [
+                    new(11, Messages.BuildMid11(new OrderedMap(), spropsDelta, isAll: 0)),
+                    new(15, Messages.BuildMid15(delta, isAll: 0)),
+                    new(10, Messages.BuildMid10(62, Consts.OP_OK))
+                ],
                 $"[auth] adult auth ok age={age} status={status}");
         });
     }
@@ -405,7 +411,7 @@ public sealed class MiscService
                         var chars = data.Map("chars");
                         var k = PlayerState.Key(cid);
                         if (!chars.ContainsKey(k))
-                            chars[k] = new List<object?> { 0L, 1L, 0L, 0L, 0L, 0L, 0L, 0L, 0L };
+                            chars[k] = PlayerState.NewCharacter();
                         state.SaveUnderLock();
                     }
                     frames.Add(new(13, Messages.BuildMid13(data.Map("chars"), PlayerState.AllVehiclesRaw(data), 1)));
@@ -452,15 +458,19 @@ public sealed class MiscService
         });
     }
 
-    public sealed record GiftCodeView(string Code, MiscData.ItemStack[] Rewards, long ExpireUnix, string Title, bool IsBuiltin);
+    public sealed record GiftCodeView(string Code, MiscData.ItemStack[] Rewards, long ExpireUnix, string Title, bool IsBuiltin, bool IsCustomOverride = false);
 
     public IReadOnlyList<GiftCodeView> ListGiftCodes()
     {
         var builtins = new HashSet<string>(MiscData.DefaultGiftCodes.Select(d => d.Code), StringComparer.OrdinalIgnoreCase);
+        var customKeys = new HashSet<string>(ReadCustomGiftCodesMap().Keys.Select(k => k.Trim()), StringComparer.OrdinalIgnoreCase);
         var map = LoadGiftCodes();
         return map.Values
             .OrderBy(d => d.Code, StringComparer.OrdinalIgnoreCase)
-            .Select(d => new GiftCodeView(d.Code, d.Rewards, d.ExpireUnix, d.Title, builtins.Contains(d.Code)))
+            .Select(d => new GiftCodeView(
+                d.Code, d.Rewards, d.ExpireUnix, d.Title,
+                IsBuiltin: builtins.Contains(d.Code),
+                IsCustomOverride: customKeys.Contains(d.Code)))
             .ToArray();
     }
 
@@ -534,31 +544,36 @@ public sealed class MiscService
                     }
                 }
                 if (rewards.Count > 0)
-                    map[code] = new(code, rewards.ToArray(), row.Int("expireUnix"), J.Str(row.Get("title")));
+                    map[code] = new(code, rewards.ToArray(), row.Int("expireUnix"), row.Str("title"));
             }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or FormatException) { }
         return map;
     }
 
-    private static bool TryParseBirthYear(string idCard, out int birthYear)
+    private static bool TryParseBirthDate(string idCard, int maxYear, out int birthYear, out int birthMonth, out int birthDay)
     {
-        birthYear = 0;
+        birthYear = 0; birthMonth = 1; birthDay = 1;
+        var upper = Math.Max(2026, maxYear);
         if (idCard.Length == 18)
         {
             for (var i = 0; i < 17; i++)
                 if (!char.IsAsciiDigit(idCard[i])) return false;
             if (!char.IsAsciiDigit(idCard[17]) && idCard[17] != 'X') return false;
             if (!int.TryParse(idCard.AsSpan(6, 4), NumberStyles.Integer, CultureInfo.InvariantCulture, out birthYear)) return false;
-            return birthYear is >= 1900 and <= 2026;
+            if (!int.TryParse(idCard.AsSpan(10, 2), NumberStyles.Integer, CultureInfo.InvariantCulture, out birthMonth)) return false;
+            if (!int.TryParse(idCard.AsSpan(12, 2), NumberStyles.Integer, CultureInfo.InvariantCulture, out birthDay)) return false;
+            return birthYear >= 1900 && birthYear <= upper && birthMonth is >= 1 and <= 12 && birthDay is >= 1 and <= 31;
         }
         if (idCard.Length == 15)
         {
             foreach (var c in idCard)
                 if (!char.IsAsciiDigit(c)) return false;
             if (!int.TryParse(idCard.AsSpan(6, 2), NumberStyles.Integer, CultureInfo.InvariantCulture, out var yy)) return false;
+            if (!int.TryParse(idCard.AsSpan(8, 2), NumberStyles.Integer, CultureInfo.InvariantCulture, out birthMonth)) return false;
+            if (!int.TryParse(idCard.AsSpan(10, 2), NumberStyles.Integer, CultureInfo.InvariantCulture, out birthDay)) return false;
             birthYear = 1900 + yy;
-            return true;
+            return birthMonth is >= 1 and <= 12 && birthDay is >= 1 and <= 31;
         }
         return false;
     }

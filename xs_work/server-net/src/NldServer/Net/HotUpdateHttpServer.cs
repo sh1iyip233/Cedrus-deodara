@@ -55,6 +55,11 @@ public sealed class HotUpdateHttpServer
                 try { client = await _listener.AcceptTcpClientAsync(cancellationToken); }
                 catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { break; }
                 catch (SocketException) when (cancellationToken.IsCancellationRequested) { break; }
+                catch (SocketException ex)
+                {
+                    _runtime.Log.Write($"[http] transient accept error: {ex.Message}");
+                    continue;
+                }
                 catch (ObjectDisposedException) { break; }
 
                 client.NoDelay = true;
@@ -79,29 +84,55 @@ public sealed class HotUpdateHttpServer
             {
                 var req = await MiniHttpParser.ReadRequestAsync(stream, reqCts.Token);
                 if (req is null) return;
-                await HandleAsync(req, res, reqCts.Token);
+                await HandleAsync(req, res, reqCts.Token, cancellationToken);
             }
             catch (OperationCanceledException) { }
+            catch (MiniHttpException ex)
+            {
+                try
+                {
+                    await res.SendJsonAsync(ex.StatusCode, new OrderedMap { ["code"] = (long)ex.StatusCode, ["ok"] = false, ["error"] = ex.Message }, CancellationToken.None);
+                }
+                catch { }
+            }
+            catch (FormatException ex)
+            {
+                try
+                {
+                    await res.SendJsonAsync(400, new OrderedMap { ["code"] = 400L, ["ok"] = false, ["error"] = $"无效请求格式: {ex.Message}" }, CancellationToken.None);
+                }
+                catch { }
+            }
+            catch (EndOfStreamException ex)
+            {
+                try
+                {
+                    await res.SendJsonAsync(400, new OrderedMap { ["code"] = 400L, ["ok"] = false, ["error"] = ex.Message }, CancellationToken.None);
+                }
+                catch { }
+            }
             catch (Exception ex)
             {
                 try
                 {
-                    await res.SendJsonAsync(500, new OrderedMap { ["code"] = 500L, ["error"] = ex.Message }, CancellationToken.None);
+                    await res.SendJsonAsync(500, new OrderedMap { ["code"] = 500L, ["ok"] = false, ["error"] = ex.Message }, CancellationToken.None);
                 }
                 catch { }
             }
         }
     }
 
-    private async Task HandleAsync(MiniHttpRequest req, MiniHttpResponse res, CancellationToken cancellationToken)
+    private async Task HandleAsync(MiniHttpRequest req, MiniHttpResponse res, CancellationToken cancellationToken, CancellationToken shutdownToken)
     {
         var path = req.Path.TrimEnd('/');
         if (path.Length == 0) path = "/";
+        var isRead = req.Method is "GET" or "HEAD";
+        var headOnly = req.Method == "HEAD";
 
         if (await _gmRouter.TryHandleAsync(req, res, path, cancellationToken))
             return;
 
-        if (req.Method == "GET" && path == "/health")
+        if (isRead && path == "/health")
         {
             var cfg = _runtime.HotUpdate.CurrentConfig;
             await res.SendJsonAsync(200, new OrderedMap
@@ -113,11 +144,11 @@ public sealed class HotUpdateHttpServer
                 ["serverOpen"] = _runtime.Accounts.Config.ServerOpen,
                 ["dayKey"] = (long)GameClock.DayKey(_runtime.Clock.UtcNow),
                 ["unixSeconds"] = _runtime.Clock.UnixSeconds,
-            }, cancellationToken);
+            }, cancellationToken, headOnly);
             return;
         }
 
-        if (req.Method == "GET" && path is "/server_status" or "/api/server/status")
+        if (isRead && path is "/server_status" or "/api/server/status")
         {
             var cfg = _runtime.HotUpdate.CurrentConfig;
             var isOpen = !cfg.Maintenance && _runtime.Accounts.Config.ServerOpen;
@@ -131,14 +162,20 @@ public sealed class HotUpdateHttpServer
                     ["is_open"] = isOpen ? 1L : 0L,
                     ["status"] = isOpen ? 1L : 0L,
                 },
-            }, cancellationToken);
+            }, cancellationToken, headOnly);
             return;
         }
 
-        if (req.Method == "GET" && (path == "/_ExtBuildInfo.json" || path.EndsWith("/_ExtBuildInfo.json", StringComparison.OrdinalIgnoreCase)))
+        if (isRead && (path == "/_ExtBuildInfo.json" || path.EndsWith("/_ExtBuildInfo.json", StringComparison.OrdinalIgnoreCase)))
         {
-            await res.SendJsonAsync(200, _runtime.HotUpdate.CurrentConfig.ToExtBuildJson(), cancellationToken);
+            await res.SendJsonAsync(200, _runtime.HotUpdate.CurrentConfig.ToExtBuildJson(), cancellationToken, headOnly);
             return;
+        }
+
+        if (req.Method == "POST" && path is "/admin/reload" or "/admin/daychange" or "/admin/kick")
+        {
+            if (!await AuthorizeAdminAsync(req, res, cancellationToken))
+                return;
         }
 
         if (req.Method == "POST" && path == "/admin/reload")
@@ -190,18 +227,50 @@ public sealed class HotUpdateHttpServer
             return;
         }
 
-        if (req.Method == "GET" && (path.StartsWith("/yoo/", StringComparison.OrdinalIgnoreCase)
+        if (isRead && (path.StartsWith("/yoo/", StringComparison.OrdinalIgnoreCase)
             || path.StartsWith("/client_res/", StringComparison.OrdinalIgnoreCase)
             || path.StartsWith("/config/", StringComparison.OrdinalIgnoreCase)))
         {
-            if (await TryServeStaticAsync(res, path, cancellationToken))
+            if (await TryServeStaticAsync(res, path, headOnly, shutdownToken))
                 return;
         }
 
-        await res.SendJsonAsync(404, new OrderedMap { ["code"] = 404L, ["error"] = "not found" }, cancellationToken);
+        await res.SendJsonAsync(404, new OrderedMap { ["code"] = 404L, ["error"] = "not found" }, cancellationToken, headOnly);
     }
 
-    private async Task<bool> TryServeStaticAsync(MiniHttpResponse res, string requestPath, CancellationToken cancellationToken)
+    private async Task<bool> AuthorizeAdminAsync(MiniHttpRequest req, MiniHttpResponse res, CancellationToken ct)
+    {
+        var auth = _gmRouter.Auth;
+        // 阻止跨站浏览器 CSRF（带外部 Origin/Referer 时拒绝）
+        var origin = req.GetHeader("Origin") ?? req.GetHeader("Referer");
+        if (!string.IsNullOrWhiteSpace(origin) && !IsLoopbackOrigin(origin) && !auth.CheckCsrf(req))
+        {
+            await res.SendJsonAsync(403, new OrderedMap { ["ok"] = false, ["error"] = "Forbidden cross-origin admin request" }, ct);
+            return false;
+        }
+        if (auth.IsPasswordRequired)
+        {
+            if (!auth.IsAuthenticated(req))
+            {
+                await res.SendJsonAsync(401, new OrderedMap { ["ok"] = false, ["authRequired"] = true, ["error"] = "未登录或密码鉴权失败" }, ct);
+                return false;
+            }
+            if (!auth.CheckCsrf(req) && !string.IsNullOrWhiteSpace(origin))
+            {
+                await res.SendJsonAsync(403, new OrderedMap { ["ok"] = false, ["error"] = "CSRF check failed: missing X-Nld-Gm header" }, ct);
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static bool IsLoopbackOrigin(string origin)
+    {
+        if (!Uri.TryCreate(origin, UriKind.Absolute, out var uri)) return false;
+        return uri.IsLoopback;
+    }
+
+    private async Task<bool> TryServeStaticAsync(MiniHttpResponse res, string requestPath, bool headOnly, CancellationToken cancellationToken)
     {
         var cfg = _runtime.HotUpdate.CurrentConfig;
         string rootDir;
@@ -251,12 +320,11 @@ public sealed class HotUpdateHttpServer
             }
         }
 
-        var bytes = await File.ReadAllBytesAsync(candidate, cancellationToken);
         var contentType = candidate.EndsWith(".json", StringComparison.OrdinalIgnoreCase) ? "application/json; charset=utf-8"
             : candidate.EndsWith(".xml", StringComparison.OrdinalIgnoreCase) ? "application/xml; charset=utf-8"
             : candidate.EndsWith(".hash", StringComparison.OrdinalIgnoreCase) ? "text/plain; charset=utf-8"
             : "application/octet-stream";
-        await res.SendBytesAsync(200, contentType, bytes, cancellationToken);
+        await res.SendFileAsync(200, contentType, candidate, headOnly, cancellationToken);
         return true;
     }
 }

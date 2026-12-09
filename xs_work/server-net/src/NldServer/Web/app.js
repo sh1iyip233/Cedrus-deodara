@@ -21,6 +21,7 @@
     overview: null,
     catalog: null,
     players: [],
+    filteredPlayers: [],
     playerDetail: null,
     mails: [],
     giftcodes: [],
@@ -43,6 +44,20 @@
     if (!sec || sec <= 0) return '-';
     const d = new Date(sec * 1000);
     return d.toLocaleString('zh-CN', { hour12: false });
+  }
+
+  function fmtLocalDateTime(sec) {
+    if (!sec || sec <= 0) return '';
+    const d = new Date(sec * 1000);
+    const pad = (n) => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  }
+
+  function optInt(raw) {
+    const s = String(raw ?? '').trim();
+    if (!s) return null;
+    const n = parseInt(s, 10);
+    return Number.isFinite(n) ? n : null;
   }
 
   function toast(msg, kind = 'ok') {
@@ -92,7 +107,15 @@
     return json;
   }
 
+  function stopLogPolling() {
+    if (state.logTimer) {
+      clearInterval(state.logTimer);
+      state.logTimer = null;
+    }
+  }
+
   function showLogin() {
+    stopLogPolling();
     $('login-overlay').classList.remove('hidden');
     setTimeout(() => $('login-password').focus(), 60);
   }
@@ -126,6 +149,7 @@
     state.catalog = catRes.data;
     state.overview = ovRes.data;
     state.players = plRes.players || [];
+    state.filteredPlayers = state.players;
 
     if (!state.selectedActorId && state.players.length > 0) {
       state.selectedActorId = state.players[0].actorId;
@@ -272,11 +296,17 @@
   async function loadPlayersList(q = '') {
     const url = q ? `/api/gm/players?q=${encodeURIComponent(q)}` : '/api/gm/players';
     const res = await api('GET', url);
-    state.players = res.players || [];
-    if (!state.players.some((p) => p.actorId === state.selectedActorId) && state.players.length > 0) {
-      state.selectedActorId = state.players[0].actorId;
+    const list = res.players || [];
+    if (!q) {
+      state.players = list;
+      state.filteredPlayers = list;
+      if (!state.players.some((p) => p.actorId === state.selectedActorId) && state.players.length > 0) {
+        state.selectedActorId = state.players[0].actorId;
+      }
+      renderGlobalPlayerSelect();
+    } else {
+      state.filteredPlayers = list;
     }
-    renderGlobalPlayerSelect();
   }
 
   async function loadSelectedPlayerDetail() {
@@ -300,12 +330,11 @@
   }
 
   function manageLogPolling() {
-    if (state.logTimer) {
-      clearInterval(state.logTimer);
-      state.logTimer = null;
-    }
+    stopLogPolling();
     if (state.currentView === 'logs' && $('log-auto').checked) {
-      state.logTimer = setInterval(() => fetchLogs(true), 2000);
+      state.logTimer = setInterval(() => {
+        fetchLogs(true).catch(() => {});
+      }, 2000);
     }
   }
 
@@ -317,6 +346,7 @@
 
       switch (state.currentView) {
         case 'overview':
+          await loadPlayersList();
           await renderOverviewView();
           break;
         case 'logs':
@@ -364,6 +394,7 @@
   // ---------------- View 1: Overview ----------------
   async function renderOverviewView() {
     const ov = state.overview;
+    const isMaint = Boolean(ov.maintenance) || !ov.serverOpen;
     $('overview-kpis').innerHTML = `
       <div class="kpi-card">
         <div class="kpi-label">当前在线玩家</div>
@@ -372,7 +403,7 @@
       </div>
       <div class="kpi-card">
         <div class="kpi-label">服务器状态</div>
-        <div class="kpi-value" style="color:${ov.maintenance ? 'var(--danger)' : 'var(--info)'}">${ov.maintenance ? '维护中' : '开放运行'}</div>
+        <div class="kpi-value" style="color:${isMaint ? 'var(--danger)' : 'var(--info)'}">${isMaint ? '维护中' : '开放运行'}</div>
         <div class="kpi-sub">TCP ${ov.serverPort} · HTTP ${ov.httpPort}</div>
       </div>
       <div class="kpi-card">
@@ -416,15 +447,23 @@
         </td>
       `;
       tr.querySelector('.btn-pick').onclick = async () => {
-        state.selectedActorId = s.actorId;
-        renderGlobalPlayerSelect();
-        await switchView('profile');
+        try {
+          state.selectedActorId = s.actorId;
+          await loadPlayersList();
+          await switchView('profile');
+        } catch (err) {
+          toast(err.message, 'err');
+        }
       };
       tr.querySelector('.btn-kick').onclick = async () => {
         if (!await confirmDialog('踢下线确认', `确定将在线玩家 ${s.nickname} (${s.actorId}) 强制踢下线吗？`)) return;
-        const res = await api('POST', '/api/gm/sessions/kick', { actorId: s.actorId });
-        toast(res.message);
-        await refreshCurrentView();
+        try {
+          const res = await api('POST', '/api/gm/sessions/kick', { actorId: s.actorId });
+          toast(res.message);
+          await refreshCurrentView();
+        } catch (err) {
+          toast(err.message, 'err');
+        }
       };
       tbody.appendChild(tr);
     }
@@ -442,10 +481,12 @@
 
     const consoleEl = $('log-console');
     if (!incremental) consoleEl.innerHTML = '';
-    if (entries.length === 0 && !incremental) {
-      consoleEl.innerHTML = '<span class="muted">暂无匹配的日志条目</span>';
+    if (entries.length === 0) {
+      if (!incremental) consoleEl.innerHTML = '<span class="muted log-empty">暂无匹配的日志条目</span>';
       return;
     }
+    const emptyEl = consoleEl.querySelector('.log-empty');
+    if (emptyEl) emptyEl.remove();
     const atBottom = consoleEl.scrollTop + consoleEl.clientHeight >= consoleEl.scrollHeight - 40;
     const frag = document.createDocumentFragment();
     for (const e of entries) {
@@ -464,12 +505,13 @@
   // ---------------- View 3: Players ----------------
   function renderPlayersTable() {
     const tbody = $('players-tbody');
-    if (state.players.length === 0) {
+    const list = state.filteredPlayers;
+    if (list.length === 0) {
       tbody.innerHTML = '<tr><td colspan="7" class="muted">未找到匹配的账号</td></tr>';
       return;
     }
     tbody.innerHTML = '';
-    for (const p of state.players) {
+    for (const p of list) {
       const tr = document.createElement('tr');
       const statusHtml = [
         p.online ? '<span class="badge badge-success">在线</span>' : '<span class="badge badge-muted">离线</span>',
@@ -490,24 +532,38 @@
         </td>
       `;
       tr.querySelector('.btn-sel').onclick = async () => {
-        state.selectedActorId = p.actorId;
-        renderGlobalPlayerSelect();
-        await switchView('profile');
+        try {
+          state.selectedActorId = p.actorId;
+          await loadPlayersList();
+          await switchView('profile');
+        } catch (err) {
+          toast(err.message, 'err');
+        }
       };
       const kickBtn = tr.querySelector('.btn-kick');
       if (kickBtn) {
         kickBtn.onclick = async () => {
-          const res = await api('POST', '/api/gm/sessions/kick', { actorId: p.actorId });
-          toast(res.message);
-          await refreshCurrentView();
+          try {
+            const res = await api('POST', '/api/gm/sessions/kick', { actorId: p.actorId });
+            toast(res.message);
+            await loadPlayersList();
+            await refreshCurrentView();
+          } catch (err) {
+            toast(err.message, 'err');
+          }
         };
       }
       tr.querySelector('.btn-ban').onclick = async () => {
         const nextBan = !p.banned;
         if (nextBan && !await confirmDialog('封禁账号确认', `确定封禁 ${p.nickname} (${p.actorId})？若玩家在线将被立即踢下线。`)) return;
-        const res = await api('POST', `/api/gm/players/${p.actorId}/ban`, { banned: nextBan });
-        toast(res.message);
-        await refreshCurrentView();
+        try {
+          const res = await api('POST', `/api/gm/players/${p.actorId}/ban`, { banned: nextBan });
+          toast(res.message);
+          await loadPlayersList();
+          await refreshCurrentView();
+        } catch (err) {
+          toast(err.message, 'err');
+        }
       };
       tbody.appendChild(tr);
     }
@@ -809,9 +865,10 @@
           ? '<span class="badge badge-info">已读</span>'
           : '<span class="badge badge-warn">未读</span>';
       const itemsText = (m.items || []).map((p) => Array.isArray(p) ? `#${p[0]}×${p[1]}` : `#${p.id}×${p.count}`).join(', ') || '无附件';
+      const mailIdStr = m.idStr || String(m.id);
       const tr = document.createElement('tr');
       tr.innerHTML = `
-        <td><strong>${esc(m.title || '(无标题)')}</strong><div class="mono small muted">${m.id}</div></td>
+        <td><strong>${esc(m.title || '(无标题)')}</strong><div class="mono small muted">${esc(mailIdStr)}</div></td>
         <td>${st}</td>
         <td class="mono small">${esc(itemsText)}</td>
         <td class="right"><button class="btn btn-danger btn-sm btn-del">删除</button></td>
@@ -819,7 +876,7 @@
       tr.querySelector('.btn-del').onclick = async () => {
         try {
           const r = await api('POST', `/api/gm/players/${state.selectedActorId}/mails/delete`, {
-            mailId: m.id,
+            mailId: mailIdStr,
             forceAll: true,
           });
           toast(r.message);
@@ -840,23 +897,29 @@
     tbody.innerHTML = '';
     for (const c of state.giftcodes) {
       const rewText = (c.rewards || []).map((r) => `${r.name}(#${r.id})×${r.count}`).join('、');
+      const canDelete = Boolean(c.canDelete ?? !c.isBuiltin);
+      const delLabel = c.isBuiltin ? '恢复默认' : '删除';
+      const badgeHtml = c.isBuiltin
+        ? (c.isCustomOverride ? '<span class="badge badge-warn">内置(已覆盖)</span>' : '<span class="badge badge-muted">内置</span>')
+        : '<span class="badge badge-info">自定义</span>';
       const tr = document.createElement('tr');
       tr.innerHTML = `
         <td class="mono"><strong>${esc(c.code)}</strong></td>
         <td>
-          ${c.isBuiltin ? '<span class="badge badge-muted">内置</span>' : '<span class="badge badge-info">自定义</span>'}
+          ${badgeHtml}
           <span>${esc(c.title || '-')}</span>
           ${c.expireUnix > 0 ? `<div class="small muted">截止 ${fmtTime(c.expireUnix)}</div>` : ''}
         </td>
         <td class="small">${esc(rewText)}</td>
         <td class="right">
           <button class="btn btn-ghost btn-sm btn-edit">编辑</button>
-          ${c.isBuiltin ? '' : '<button class="btn btn-danger btn-sm btn-del">删除</button>'}
+          ${canDelete ? `<button class="btn btn-danger btn-sm btn-del">${delLabel}</button>` : ''}
         </td>
       `;
       tr.querySelector('.btn-edit').onclick = () => {
         $('gc-code').value = c.code;
         $('gc-title').value = c.title || '';
+        $('gc-expire').value = fmtLocalDateTime(c.expireUnix);
         $('gc-reward-rows').innerHTML = '';
         for (const r of c.rewards || []) addAttachRow('gc-reward-rows', r.id, r.count);
       };
@@ -956,9 +1019,13 @@
       await refreshCurrentView();
     };
     $('btn-refresh-all').onclick = async () => {
-      await loadPlayersList();
-      await refreshCurrentView();
-      toast('已刷新最新数据');
+      try {
+        await loadPlayersList();
+        await refreshCurrentView();
+        toast('已刷新最新数据');
+      } catch (err) {
+        toast(err.message, 'err');
+      }
     };
 
     // 登录与退出
@@ -976,7 +1043,11 @@
       }
     };
     $('btn-logout').onclick = async () => {
-      await api('POST', '/api/gm/auth/logout', {});
+      try {
+        await api('POST', '/api/gm/auth/logout', {});
+      } catch (err) {
+        toast(err.message, 'err');
+      }
       showLogin();
     };
 
@@ -999,12 +1070,14 @@
       const maint = $('ctrl-maint').value === 'true';
       if (maint && !await confirmDialog('开启维护模式', '开启维护模式将立即踢出所有在线玩家并禁止新登录，确定继续吗？')) return;
       try {
-        const res = await api('POST', '/api/gm/maintenance', {
+        const payload = {
           maintenance: maint,
           maintenanceMessage: $('ctrl-maint-msg').value,
-          fixVersion: parseInt($('ctrl-fixver').value, 10),
           forceKickOnVersionBump: $('ctrl-force-kick').checked,
-        });
+        };
+        const fixVer = optInt($('ctrl-fixver').value);
+        if (fixVer !== null && fixVer >= 1) payload.fixVersion = fixVer;
+        const res = await api('POST', '/api/gm/maintenance', payload);
         toast(res.message);
         await refreshCurrentView();
       } catch (err) {
@@ -1044,15 +1117,19 @@
     };
 
     // 日志控件
-    $('btn-log-refresh').onclick = () => fetchLogs(false);
+    $('btn-log-refresh').onclick = () => fetchLogs(false).catch((err) => toast(err.message, 'err'));
     $('btn-log-clear').onclick = () => { $('log-console').innerHTML = ''; };
     $('log-auto').onchange = manageLogPolling;
-    $('log-keyword').onkeydown = (e) => { if (e.key === 'Enter') fetchLogs(false); };
+    $('log-keyword').onkeydown = (e) => { if (e.key === 'Enter') fetchLogs(false).catch((err) => toast(err.message, 'err')); };
 
     // 账号搜索
     $('btn-player-search').onclick = async () => {
-      await loadPlayersList($('player-search').value.trim());
-      renderPlayersTable();
+      try {
+        await loadPlayersList($('player-search').value.trim());
+        renderPlayersTable();
+      } catch (err) {
+        toast(err.message, 'err');
+      }
     };
     $('player-search').onkeydown = (e) => { if (e.key === 'Enter') $('btn-player-search').click(); };
 
@@ -1061,16 +1138,21 @@
     $('profile-form').onsubmit = async (e) => {
       e.preventDefault();
       try {
-        const res = await api('POST', `/api/gm/players/${state.selectedActorId}/profile`, {
-          nickname: $('pf-nickname').value,
-          level: parseInt($('pf-level').value, 10),
-          exp: parseInt($('pf-exp').value, 10),
-          stamina: parseInt($('pf-stamina').value, 10),
-          guide: parseInt($('pf-guide').value, 10),
-          headIcon: parseInt($('pf-headicon').value, 10),
-          avatar: parseInt($('pf-avatar').value, 10),
-          background: parseInt($('pf-background').value, 10),
-        });
+        const payload = { nickname: $('pf-nickname').value };
+        const map = [
+          ['level', 'pf-level'],
+          ['exp', 'pf-exp'],
+          ['stamina', 'pf-stamina'],
+          ['guide', 'pf-guide'],
+          ['headIcon', 'pf-headicon'],
+          ['avatar', 'pf-avatar'],
+          ['background', 'pf-background'],
+        ];
+        for (const [k, id] of map) {
+          const v = optInt($(id).value);
+          if (v !== null) payload[k] = v;
+        }
+        const res = await api('POST', `/api/gm/players/${state.selectedActorId}/profile`, payload);
         toast(res.message);
         await loadPlayersList();
         await loadSelectedPlayerDetail();
@@ -1146,19 +1228,22 @@
     $('char-edit-form').onsubmit = async (e) => {
       e.preventDefault();
       try {
-        const res = await api('POST', `/api/gm/players/${state.selectedActorId}/characters/edit`, {
+        const payload = {
           id: parseInt($('ce-id').value, 10),
-          level: parseInt($('ce-level').value, 10),
-          breakLevel: parseInt($('ce-break').value, 10),
-          awakeLevel: parseInt($('ce-awake').value, 10),
-          likabilityLevel: parseInt($('ce-likability').value, 10),
-          skills: [
-            parseInt($('ce-sk1').value, 10),
-            parseInt($('ce-sk2').value, 10),
-            parseInt($('ce-sk3').value, 10),
-          ],
-          skinId: parseInt($('ce-skin').value, 10),
-        });
+          skills: [optInt($('ce-sk1').value), optInt($('ce-sk2').value), optInt($('ce-sk3').value)],
+        };
+        const fields = [
+          ['level', 'ce-level'],
+          ['breakLevel', 'ce-break'],
+          ['awakeLevel', 'ce-awake'],
+          ['likabilityLevel', 'ce-likability'],
+          ['skinId', 'ce-skin'],
+        ];
+        for (const [k, id] of fields) {
+          const v = optInt($(id).value);
+          if (v !== null) payload[k] = v;
+        }
+        const res = await api('POST', `/api/gm/players/${state.selectedActorId}/characters/edit`, payload);
         $('char-modal').classList.add('hidden');
         toast(res.message);
         await loadSelectedPlayerDetail();
@@ -1243,6 +1328,10 @@
       e.preventDefault();
       try {
         const sendAll = $('mail-scope').value === 'all';
+        if (!sendAll && !state.selectedActorId) {
+          toast('请先在顶部选择收件玩家，或切换为全服发送', 'err');
+          return;
+        }
         if (sendAll && !await confirmDialog('全服发送邮件', '确定向全服所有账号发送此封系统邮件吗？')) return;
         const res = await api('POST', '/api/gm/mails/send', {
           actorId: state.selectedActorId,

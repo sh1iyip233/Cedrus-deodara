@@ -64,7 +64,7 @@ internal static class GmWebTests
         File.Copy(Path.Combine(serverDir, "gacha.json"), Path.Combine(dir, "gacha.json"), true);
         File.Copy(Path.Combine(serverDir, "shop.json"), Path.Combine(dir, "shop.json"), true);
         File.Copy(Path.Combine(serverDir, "cultivation.json"), Path.Combine(dir, "cultivation.json"), true);
-        File.Copy(Path.Combine(serverDir, "mails.json"), Path.Combine(dir, "mails.json"), true);
+        TestFixtures.WriteEmptyMailbox(dir);
         PyJson.WriteFile(Path.Combine(dir, "hotupdate.json"), new OrderedMap
         {
             ["fixVersion"] = 4L,
@@ -425,8 +425,8 @@ internal static class GmWebTests
                 ["guide"] = 1000L,
                 ["stamina"] = 999L,
             }, out code);
-            Require(code == HttpStatusCode.OK && J.Truth(edit["online"]) && edit.Int("pushedFrames") == 3,
-                "profile edit should push mid=11, mid=12, mid=15");
+            Require(code == HttpStatusCode.OK && J.Truth(edit["online"]) && edit.Int("pushedFrames") >= 3,
+                "profile edit should push mid=11, mid=12, mid=15 (and mid=44 on level-up)");
 
             var frames = client.DrainViaPingAsync(30001UL).GetAwaiter().GetResult();
             Require(frames.Any(f => f.Mid == 11) && frames.Any(f => f.Mid == 12) && frames.Any(f => f.Mid == 15),

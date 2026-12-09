@@ -1,0 +1,4 @@
+/xs_work/server-net/tests/golden/** text eol=lf
+/xs_work/server-net/tests/golden/**/*.golden.json text eol=crlf
+/xs_work/server-net/tests/golden/*.golden.json text eol=crlf
+/xs_work/capture/frames_login.txt text eol=crlf

@@ -82,7 +82,7 @@ public sealed class ServerRuntime
         var primarySnap = primaryState.Snapshot();
         var primaryId = primarySnap.Map("props").Int(PlayerState.Key(Consts.P_ACCOUNTID), AccountService.PrimaryActorId);
         PrimaryActorId = primaryId > 0 ? primaryId : AccountService.PrimaryActorId;
-        var primaryKey = J.Str(primarySnap.Map("sprops").Get("0"));
+        var primaryKey = primarySnap.Map("sprops").Str("0");
         PrimaryAccountKey = primaryKey.Length > 0 ? primaryKey : AccountService.PrimaryAccountKey;
 
         DefaultContext = new PlayerContext(

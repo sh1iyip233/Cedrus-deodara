@@ -12,16 +12,17 @@ import struct
 import subprocess
 import zipfile
 
-SRC_APK = r"D:\Cedrus deodara\xs_1.1.0_586_20260803_051212_baa29.apk"
-SRC_SO = r"D:\Cedrus deodara\xs_apk\lib__x86_64__libil2cpp.so"
-OUT_DIR = r"D:\Cedrus deodara\xs_repack"
+OUT_DIR = os.path.dirname(os.path.abspath(__file__))
+WORK_ROOT = os.path.dirname(OUT_DIR)
+SRC_APK = os.environ.get("SRC_APK", os.path.join(WORK_ROOT, "xs_1.1.0_586_20260803_051212_baa29.apk"))
+SRC_SO = os.environ.get("SRC_SO", os.path.join(WORK_ROOT, "xs_apk", "lib__x86_64__libil2cpp.so"))
 OUT_SO = os.path.join(OUT_DIR, "libil2cpp_direct.so")
 BASE_APK = os.path.join(OUT_DIR, "direct_base.apk")
 ALIGNED_APK = os.path.join(OUT_DIR, "direct_aligned.apk")
 SIGNED_APK = os.path.join(OUT_DIR, "direct_signed.apk")
 KEYSTORE = os.path.join(OUT_DIR, "debug.keystore")
-BT_DIR = r"C:\Users\ASUS-PC\AppData\Local\Android\Sdk\build-tools\36.1.0"
-JDK_BIN = r"C:\Program Files\Java\jdk-21\bin"
+BT_DIR = os.environ.get("ANDROID_BUILD_TOOLS", r"C:\Users\ASUS-PC\AppData\Local\Android\Sdk\build-tools\36.1.0")
+JDK_BIN = os.path.join(os.environ["JAVA_HOME"], "bin") if os.environ.get("JAVA_HOME") else r"C:\Program Files\Java\jdk-21\bin"
 
 PLT_CONNECT_VA = 0x5F407D0
 PLT_CONNECT_OFF = 0x5F3C7D0
@@ -163,7 +164,7 @@ def repack_and_sign(patched_so: bytes):
     env = os.environ.copy()
     env["PATH"] = JDK_BIN + os.pathsep + env.get("PATH", "")
 
-    subprocess.run([os.path.join(BT_DIR, "zipalign.exe"), "-f", "-p", "4", BASE_APK, ALIGNED_APK], check=True, env=env)
+    subprocess.run([os.path.join(BT_DIR, "zipalign.exe"), "-f", "-P", "16", "4", BASE_APK, ALIGNED_APK], check=True, env=env)
     subprocess.run([
         os.path.join(BT_DIR, "apksigner.bat"), "sign",
         "--ks", KEYSTORE,

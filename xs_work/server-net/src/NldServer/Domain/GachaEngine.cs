@@ -44,7 +44,9 @@ public sealed class GachaEngine
         }
         return new(path, cfg, random, clock, hot ?? new HotConfig(dataDir), cultivation);
     }
-    public OrderedMap SnapshotConfig() => StateAccess.Clone(config);
+    public OrderedMap SnapshotConfig() => StateAccess.IsHeldByCurrentFlow
+        ? StateAccess.Clone(config)
+        : StateAccess.Run(() => StateAccess.Clone(config));
     public bool SaveActivePools(IReadOnlyList<long> poolIds) => StateAccess.Run(() =>
     {
         var valid = poolIds.Where(id => Pool(id) is not null).Distinct().ToList();
@@ -55,7 +57,9 @@ public sealed class GachaEngine
     });
     private OrderedMap Pools => config.Get("pools") as OrderedMap ?? new();
     private OrderedMap? Pool(long id) => Pools.Get(PlayerState.Key(id)) as OrderedMap;
-    public OrderedMap? GetPool(long id) => Pool(id) is { } pool ? StateAccess.Clone(pool) : null;
+    public OrderedMap? GetPool(long id) => StateAccess.IsHeldByCurrentFlow
+        ? (Pool(id) is { } p ? StateAccess.Clone(p) : null)
+        : StateAccess.Run(() => Pool(id) is { } pool ? StateAccess.Clone(pool) : null);
     private long[] Active(OrderedMap? data)
     {
         var active = config.Get("active_pools") as List<object?>;
@@ -127,7 +131,7 @@ public sealed class GachaEngine
         var data = state.Data; var pool = enabled ? Pool(gid) : null; var rc = 0;
         long[] drawn = []; var newChars = new List<long>(); var itemIds = new List<long>(); var itemCounts = new List<long>();
         if (enabled && (pool is null || pool.Count == 0)) rc = strict ? Consts.OP_RAFFLE_POOL_NOT_EXIST : 115;
-        else if (enabled && !J.Truth(data.Get("chars"))) rc = strict ? Consts.OP_RAFFLE_SCHEMA_ERROR : 118;
+        else if (enabled && (strict ? data.Get("chars") is not OrderedMap : !J.Truth(data.Get("chars")))) rc = strict ? Consts.OP_RAFFLE_SCHEMA_ERROR : 118;
         else if (enabled && J.Truth(pool!.Get("onlyTenDraw")) && count != 10) rc = strict ? Consts.OP_RAFFLE_DRAW_TYPE_ERROR : 119;
         else if (enabled)
         {

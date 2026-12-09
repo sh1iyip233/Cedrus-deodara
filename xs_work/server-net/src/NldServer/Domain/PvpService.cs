@@ -119,36 +119,38 @@ public sealed class PvpService
         return StateAccess.Run(() =>
         {
             var data = state.Data;
-            var root = PvpState.Root(data, create: true)!;
-            var dayChanged = PvpState.EnsureDaySynced(data, _clock.UtcNow);
-            if (root.Int(PvpState.KeyDay) == 0)
+            var root = saveEnabled ? PvpState.Root(data, create: true)! : PvpState.Root(data, create: false);
+            var dayChanged = saveEnabled && PvpState.EnsureDaySynced(data, _clock.UtcNow);
+            if (root is not null && saveEnabled && root.Int(PvpState.KeyDay) == 0)
                 root[PvpState.KeyDay] = GameClock.DayKey(_clock.UtcNow);
 
             var selfId = ResolveActorId(data);
-            var myScore = root.Int(PvpState.KeyScore, Consts.PVP_NEW_SCORE);
+            var myScore = root?.Int(PvpState.KeyScore, Consts.PVP_NEW_SCORE) ?? Consts.PVP_NEW_SCORE;
             var myOrder = ComputeRank(ladder, selfId, myScore);
             var rivals = BuildRivals(ladder, selfId, myScore);
 
-            root[PvpState.KeyRivals] = rivals.Select(r => (object?)new OrderedMap
+            if (saveEnabled && root is not null)
             {
-                ["actorId"] = r.ActorId,
-                ["nickname"] = r.Nickname,
-                ["score"] = r.Score,
-                ["order"] = r.Order,
-                ["level"] = r.Level,
-                ["powerScore"] = r.PowerScore,
-                ["headIcon"] = r.HeadIcon,
-                ["avatar"] = r.Avatar,
-            }).ToList();
-
-            if (saveEnabled || dayChanged) state.SaveUnderLock();
+                root[PvpState.KeyRivals] = rivals.Select(r => (object?)new OrderedMap
+                {
+                    ["actorId"] = r.ActorId,
+                    ["nickname"] = r.Nickname,
+                    ["score"] = r.Score,
+                    ["order"] = r.Order,
+                    ["level"] = r.Level,
+                    ["powerScore"] = r.PowerScore,
+                    ["headIcon"] = r.HeadIcon,
+                    ["avatar"] = r.Avatar,
+                }).ToList();
+                state.SaveUnderLock();
+            }
 
             var body48 = Messages.BuildMid48PvpInformation(
                 myScore,
                 myOrder,
                 rivals,
-                root.Int(PvpState.KeyDefWinScore),
-                root.Int(PvpState.KeyDefLossScore));
+                root?.Int(PvpState.KeyDefWinScore) ?? 0L,
+                root?.Int(PvpState.KeyDefLossScore) ?? 0L);
 
             return new PvpReply(Consts.OP_OK,
                 [new(48, body48), new(10, Messages.BuildMid10(47, Consts.OP_OK))],
@@ -170,13 +172,16 @@ public sealed class PvpService
         return StateAccess.Run(() =>
         {
             var data = state.Data;
-            var root = PvpState.Root(data, create: true)!;
-            PvpState.EnsureDaySynced(data, _clock.UtcNow);
-            if (root.Int(PvpState.KeyDay) == 0)
-                root[PvpState.KeyDay] = GameClock.DayKey(_clock.UtcNow);
+            var root = saveEnabled ? PvpState.Root(data, create: true)! : PvpState.Root(data, create: false);
+            if (saveEnabled && root is not null)
+            {
+                PvpState.EnsureDaySynced(data, _clock.UtcNow);
+                if (root.Int(PvpState.KeyDay) == 0)
+                    root[PvpState.KeyDay] = GameClock.DayKey(_clock.UtcNow);
+            }
 
             var selfId = ResolveActorId(data);
-            var myScore = root.Int(PvpState.KeyScore, Consts.PVP_NEW_SCORE);
+            var myScore = root?.Int(PvpState.KeyScore, Consts.PVP_NEW_SCORE) ?? Consts.PVP_NEW_SCORE;
             var rival = ResolveRival(root, ladder, selfId, myScore, rivalId);
             if (rival is null)
             {
@@ -185,7 +190,7 @@ public sealed class PvpService
                     $"[pvp] start rival={rivalId} not found");
             }
 
-            var usedCount = root.Int(PvpState.KeyCount);
+            var usedCount = root?.Int(PvpState.KeyCount) ?? 0L;
             var usedPaidCost = false;
             if (usedCount >= Consts.PVP_DAILY_COUNT)
             {
@@ -202,7 +207,7 @@ public sealed class PvpService
             var battleKey = ((nowSec & 0xFFFFL) << 12) ^ (rival.ActorId & 0xFFFL);
             if (battleKey <= 0) battleKey = 1L;
 
-            if (saveEnabled)
+            if (saveEnabled && root is not null)
             {
                 if (usedPaidCost)
                     PlayerState.AddItem(data, Consts.ITEM_PVP_TICKET, -Consts.PVP_COST_COUNT, 0);
@@ -236,6 +241,14 @@ public sealed class PvpService
     public PvpReply SubmitResult(PlayerState state, Messages.PvpResultReq req, bool saveEnabled)
     {
         var ladder = SnapshotLadder(state);
+        // 在获取 StateAccess.Gate 之前预解析真实防守方状态，避免嵌套锁
+        var preSnap = state.Snapshot();
+        var preRivalId = PvpState.Root(preSnap, create: false)?.Get(PvpState.KeyActiveBattle) is OrderedMap preActive
+            ? preActive.Int("rivalId")
+            : 0L;
+        PlayerState? defenderState = preRivalId > 0 && !Bots.Any(b => b.ActorId == preRivalId)
+            ? _stateLookup(preRivalId)
+            : null;
         return StateAccess.Run(() =>
         {
             var data = state.Data;
@@ -282,8 +295,8 @@ public sealed class PvpService
                 records.Insert(0, new OrderedMap
                 {
                     ["actorId"] = rivalId,
-                    ["nickname"] = J.Str(active.Get("rivalName", "机器防御者")),
-                    ["headIcon"] = active.Int("rivalHeadIcon", 100001L),
+                    ["nickname"] = active.Str("rivalName", "机器防御者"),
+                    ["headIcon"] = active.Int("rivalHeadIcon", 10000101L),
                     ["level"] = active.Int("rivalLevel", 10L),
                     ["win"] = req.IsWin ? 1L : 0L,
                     ["scoreChange"] = (long)delta,
@@ -298,6 +311,50 @@ public sealed class PvpService
                 PruneRecords(records, nowSec);
                 root[PvpState.KeyRecords] = records;
                 state.SaveUnderLock();
+
+                // 若对手为真实玩家，同步更新其防守积分与防守战报（isAttack=0）
+                if (defenderState is not null && !ReferenceEquals(defenderState, state) && rivalId == preRivalId)
+                {
+                    var defData = defenderState.Data;
+                    var defRoot = PvpState.Root(defData, create: true)!;
+                    var defOldScore = defRoot.Int(PvpState.KeyScore, Consts.PVP_NEW_SCORE);
+                    var defWin = !req.IsWin;
+                    var defDelta = ComputeEloDelta(defOldScore, oldScore, defWin);
+                    var defNewScore = Math.Max(0L, defOldScore + defDelta);
+                    defRoot[PvpState.KeyScore] = defNewScore;
+                    if (defWin)
+                    {
+                        defRoot[PvpState.KeyDefWinScore] = defRoot.Int(PvpState.KeyDefWinScore) + Math.Max(0L, defDelta);
+                        defRoot[PvpState.KeyLastDefWinCount] = defRoot.Int(PvpState.KeyLastDefWinCount) + 1;
+                    }
+                    else
+                    {
+                        defRoot[PvpState.KeyDefLossScore] = defRoot.Int(PvpState.KeyDefLossScore) + Math.Max(0L, -defDelta);
+                    }
+                    var defRecords = defRoot.Get(PvpState.KeyRecords) as List<object?> ?? [];
+                    var selfNick = data.Map("sprops").Str("2", $"准将{selfId}");
+                    var selfHead = data.Map("props").Int(PlayerState.Key(Consts.PROP_HEADICON), 10000101L);
+                    var selfLv = Math.Max(1L, data.Map("props").Int(PlayerState.Key(Consts.P_LEVEL), 1L));
+                    defRecords.Insert(0, new OrderedMap
+                    {
+                        ["actorId"] = selfId,
+                        ["nickname"] = selfNick,
+                        ["headIcon"] = selfHead,
+                        ["level"] = selfLv,
+                        ["win"] = defWin ? 1L : 0L,
+                        ["scoreChange"] = (long)defDelta,
+                        ["time"] = nowSec,
+                        ["medalGold"] = PlayerState.ItemCount(defData, Consts.ITEM_PVP_MEDAL_GOLD),
+                        ["medalSilver"] = PlayerState.ItemCount(defData, Consts.ITEM_PVP_MEDAL_SILVER),
+                        ["medalCopper"] = PlayerState.ItemCount(defData, Consts.ITEM_PVP_MEDAL_COPPER),
+                        ["selfFightPower"] = ComputeSelfPower(defData),
+                        ["rankChange"] = 0L,
+                        ["isAttack"] = 0L,
+                    });
+                    PruneRecords(defRecords, nowSec);
+                    defRoot[PvpState.KeyRecords] = defRecords;
+                    defenderState.SaveUnderLock();
+                }
             }
 
             var updatedRivals = BuildRivals(ladder, selfId, newScore);
@@ -384,9 +441,9 @@ public sealed class PvpService
         return StateAccess.Run(() =>
         {
             var data = state.Data;
-            var root = PvpState.Root(data, create: true)!;
-            var season = root.Int(PvpState.KeySeason, Consts.PVP_DEFAULT_SEASON);
-            if (saveEnabled)
+            var root = saveEnabled ? PvpState.Root(data, create: true)! : PvpState.Root(data, create: false);
+            var season = root?.Int(PvpState.KeySeason, Consts.PVP_DEFAULT_SEASON) ?? Consts.PVP_DEFAULT_SEASON;
+            if (saveEnabled && root is not null)
             {
                 root[PvpState.KeySeasonView] = season;
                 state.SaveUnderLock();
@@ -446,11 +503,11 @@ public sealed class PvpService
         var sprops = snap.Map("sprops");
         var aid = props.Int(PlayerState.Key(Consts.P_ACCOUNTID), fallbackActorId);
         if (aid <= 0) aid = fallbackActorId;
-        var nick = J.Str(sprops.Get("2"));
+        var nick = sprops.Str("2");
         if (nick.Length == 0) nick = $"准将{aid}";
         var level = Math.Max(1L, props.Int(PlayerState.Key(Consts.P_LEVEL), 1L));
-        var head = props.Int(PlayerState.Key(Consts.PROP_HEADICON), 100001L);
-        if (head <= 0) head = 100001L;
+        var head = props.Int(PlayerState.Key(Consts.PROP_HEADICON), 10000101L);
+        if (head <= 0) head = 10000101L;
         var avatar = props.Int(PlayerState.Key(Consts.P_AVATAR), 1L);
         var score = PvpState.GetScore(snap);
         var power = ComputeSelfPower(snap);
@@ -488,12 +545,12 @@ public sealed class PvpService
         var synthetic = new OrderedMap
         {
             ["chars"] = new OrderedMap(),
-            ["vehicles"] = new OrderedMap(),
+            ["vehicles"] = "",
         };
         var chars = synthetic.Map("chars");
         var allUnits = bot.Units.Prepend(bot.Commander).Distinct().ToArray();
         foreach (var cid in allUnits)
-            chars[PlayerState.Key(cid)] = new List<object?> { 0L, bot.Level, 1L, 0L, 1L, 1L, 1L, 0L, 0L };
+            chars[PlayerState.Key(cid)] = new List<object?> { 0L, bot.Level, 1L, 0L, 0L, 1L, new List<object?> { 1L, 1L, 1L }, 1L, 0L };
 
         // 构造合法的 PvpTeamData（使用官方 PvpDefendCellList = [245, 270, 295, 246, 271, 296, 247]）
         var cells = new long[] { 245, 270, 295, 246, 271, 296, 247 };
@@ -516,7 +573,7 @@ public sealed class PvpService
     }
 
     private static Messages.PvpActorInfo? ResolveRival(
-        OrderedMap root,
+        OrderedMap? root,
         IReadOnlyList<Messages.PvpActorInfo> ladder,
         long selfId,
         long myScore,
@@ -579,9 +636,11 @@ public sealed class PvpService
     private static Messages.SetPvpTeamReq ParseTeamRec(OrderedMap rec)
     {
         var commander = rec.Int("commander");
-        var units = rec.Get("units") is List<object?> ul ? ul.Select(J.Int).ToArray() : [];
-        var skills = rec.Get("skills") is List<object?> sl ? sl.Select(J.Int).ToArray() : [];
-        var hex = J.Str(rec.Get("teamDataHex"));
+        var unitsRaw = rec.Get("unitIds") ?? rec.Get("units");
+        var units = unitsRaw is List<object?> ul ? ul.Select(J.Int).ToArray() : [];
+        var skillsRaw = rec.Get("playerSkills") ?? rec.Get("skills");
+        var skills = skillsRaw is List<object?> sl ? sl.Select(J.Int).ToArray() : [];
+        var hex = rec.Str("teamDataHex");
         var raw = hex.Length > 0 ? Convert.FromHexString(hex) : [];
         return new(commander, units, skills, raw);
     }

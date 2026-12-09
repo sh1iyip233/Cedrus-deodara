@@ -103,10 +103,15 @@ public static class DailySignService
                 logic[totalDaysKey] = initDays;
             changed = true;
         }
-        else if (prevDayEnd != dayEnd)
+        else if (dayEnd > prevDayEnd)
         {
             logic[dayKey] = dayEnd;
             logic[totalDaysKey] = Math.Max(1L, prevTotalDays + 1L);
+            changed = true;
+        }
+        else if (dayEnd < prevDayEnd)
+        {
+            logic[dayKey] = dayEnd;
             changed = true;
         }
         else if (!logic.ContainsKey(totalDaysKey) || prevTotalDays <= 0)
@@ -318,9 +323,18 @@ public static class DailySignService
                     [(reward.Id, reward.Count)],
                     nowSec);
             }
-            else
+            else if (!overflow)
             {
                 ItemLedger.AddItem(data, reward.Id, reward.Count, track: taskActive, tracker: tracker);
+                energyTimerSynced = reward.Id == ActorLevelTable.ItemStamina &&
+                                    EnergyService.SyncTimerAfterChange(data, nowSec);
+            }
+            else
+            {
+                // mail == null 且溢出的兜底：截断到 ITEM_MAX_DEFAULT，防止数值溢出
+                var room = Math.Max(0L, Consts.ITEM_MAX_DEFAULT - existingCount);
+                if (room > 0)
+                    ItemLedger.AddItem(data, reward.Id, room, track: taskActive, tracker: tracker);
                 energyTimerSynced = reward.Id == ActorLevelTable.ItemStamina &&
                                     EnergyService.SyncTimerAfterChange(data, nowSec);
             }
@@ -356,6 +370,12 @@ public static class DailySignService
             {
                 frames.Add(new(23, Messages.BuildMid23(Consts.SRC_SIGN, cycle.Id, [reward.Id], [reward.Count])));
                 frames.Add(new(12, Messages.BuildMid12ForState(data)));
+            }
+            else if (mail is MailStore ms)
+            {
+                var (_, _, m31, m33) = ms.BuildLoginMailFramesUnderLock();
+                frames.Add(new(31, m31));
+                frames.Add(new(33, m33));
             }
             frames.Add(new(15, Messages.BuildMid15(logicDelta, isAll: 0)));
             if (taskActive && TaskService.BuildMid16Frame(data, tracker, sync.FullSyncNeeded) is { } mid16Body)

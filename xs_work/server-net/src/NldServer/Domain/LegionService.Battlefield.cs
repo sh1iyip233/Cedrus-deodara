@@ -69,6 +69,10 @@ public sealed partial class LegionService
     /// <summary><c>mid=89 Clt_Lg_LegionBattleSignUp</c>：报名军团战。</summary>
     public LegionReply BattleSignUp(long actorId, bool saveEnabled)
     {
+        long[] mailMembers;
+        string mailLegionName;
+        long mailTime;
+        LegionReply reply;
         lock (_gate)
         {
             if (!TryGetActorLegionLocked(actorId, out var lg))
@@ -85,16 +89,20 @@ public sealed partial class LegionService
             AppendLogLocked(lg, 7, "报名参加了军团战", nowSec);
             if (saveEnabled) SaveLocked();
 
-            foreach (var m in lg.Members)
-                _mailLookup(m.ActorId)?.AddSystemMail(4000000L, "军团战报名成功", $"军团「{lg.Name}」已成功报名本期军团战，请做好编队准备。", [], nowSec);
+            mailMembers = lg.Members.Select(m => m.ActorId).ToArray();
+            mailLegionName = lg.Name;
+            mailTime = nowSec;
 
             var body82 = BuildMid82Locked(lg);
             var body121 = Messages.BuildMid121BattleStatus(2); // LBS_Team
-            return new(Consts.OP_OK,
+            reply = new(Consts.OP_OK,
                 [new(82, body82), new(121, body121), new(10, Messages.BuildMid10(89, Consts.OP_OK))],
                 NotifyOtherMembersLocked(lg, actorId, [new(82, body82), new(121, body121)]),
                 $"[legion-battle] signed up legion={lg.Id}");
         }
+        foreach (var mid in mailMembers)
+            _mailLookup(mid)?.AddSystemMail(4000000L, "军团战报名成功", $"军团「{mailLegionName}」已成功报名本期军团战，请做好编队准备。", [], mailTime);
+        return reply;
     }
 
     /// <summary><c>mid=123 Clt_B_GetLegionBattleTeams</c>：查询军团战参战阵容与锁定/出战状态。</summary>
@@ -129,7 +137,8 @@ public sealed partial class LegionService
             if (saveEnabled) SaveLocked();
 
             var (members, mercs) = BuildBattleRosterLocked(lg);
-            var body124 = Messages.BuildMid124BattleTeams(1L, members, mercs, 1);
+            var camp = _battlefieldsByLegion.TryGetValue(lg.Id, out var bf) && bf.LegionBId == lg.Id ? 2 : 1;
+            var body124 = Messages.BuildMid124BattleTeams(1L, members, mercs, camp);
             return new(Consts.OP_OK,
                 [new(124, body124), new(10, Messages.BuildMid10(137, Consts.OP_OK))],
                 NotifyOtherMembersLocked(lg, actorId, [new(124, body124)]),
@@ -165,7 +174,8 @@ public sealed partial class LegionService
             if (saveEnabled) SaveLocked();
 
             var (members, mercs) = BuildBattleRosterLocked(lg);
-            var body124 = Messages.BuildMid124BattleTeams(1L, members, mercs, 1);
+            var camp = _battlefieldsByLegion.TryGetValue(lg.Id, out var bf) && bf.LegionBId == lg.Id ? 2 : 1;
+            var body124 = Messages.BuildMid124BattleTeams(1L, members, mercs, camp);
             return new(Consts.OP_OK,
                 [new(124, body124), new(10, Messages.BuildMid10(138, Consts.OP_OK))],
                 NotifyOtherMembersLocked(lg, actorId, [new(124, body124)]),
@@ -249,6 +259,18 @@ public sealed partial class LegionService
                 return Fail(100, Consts.OP_LEGION_BATTLE_MEMBER_NOT_EXIST, $"[legion-battle] command actor={actorId} not on battlefield");
 
             var nowSec = _clock.UnixSeconds;
+            if (actor.HpCurrent <= 0)
+            {
+                if (nowSec >= actor.ReliveTime)
+                {
+                    actor.HpCurrent = actor.HpMax;
+                    actor.ReliveTime = 0;
+                }
+                else
+                {
+                    return Fail(100, Consts.OP_LEGION_BATTLE_CANNOT_DO_CMD, $"[legion-battle] actor={actorId} respawning until {actor.ReliveTime}");
+                }
+            }
             var broadcast = new List<GachaEngine.Message>();
             var startX = (long)Math.Round(actor.Wx);
             var startZ = (long)Math.Round(actor.Wz);
@@ -332,11 +354,12 @@ public sealed partial class LegionService
             broadcast.Add(new(94, Messages.BuildMid94BattlefieldInfo(bf.ScoreA, bf.ScoreB)));
 
             // 检查是否达成胜利条件（500 积分或攻陷敌方主堡）
-            var enemyFortressCaptured = bf.Buildings.Any(b => b.BuildingId == 1000 && b.Index == 5 && b.Camp == 1)
-                || bf.Buildings.Any(b => b.BuildingId == 1000 && b.Index == 1 && b.Camp == 2);
+            var camp1Captured = bf.Buildings.Any(b => b.BuildingId == 1000 && b.Index == 5 && b.Camp == 1);
+            var camp2Captured = bf.Buildings.Any(b => b.BuildingId == 1000 && b.Index == 1 && b.Camp == 2);
+            var enemyFortressCaptured = camp1Captured || camp2Captured;
             if (bf.ScoreA >= 500 || bf.ScoreB >= 500 || enemyFortressCaptured)
             {
-                var winCamp = bf.ScoreA >= bf.ScoreB ? 1 : 2;
+                var winCamp = camp1Captured ? 1 : camp2Captured ? 2 : (bf.ScoreA >= bf.ScoreB ? 1 : 2);
                 var prizeType = enemyFortressCaptured ? 0 : 1; // FortressOccupy : ScoreCompare
                 FinishBattlefieldLocked(bf, winCamp, prizeType, nowSec, broadcast);
             }
@@ -434,8 +457,9 @@ public sealed partial class LegionService
         if (_battlefieldsByLegion.TryGetValue(lg.Id, out var existing) && !existing.Finished)
             return existing;
 
-        // 优先匹配另一支已报名且未开战的真实军团，否则匹配 AI 机械防卫团
-        var opponent = _legions.Values.FirstOrDefault(o => o.Id != lg.Id && o.BattleSignStatus == 1 && !_battlefieldsByLegion.ContainsKey(o.Id));
+        // 优先匹配另一支已报名且未在活跃战斗中的真实军团，否则匹配 AI 机械防卫团
+        var opponent = _legions.Values.FirstOrDefault(o => o.Id != lg.Id && o.BattleSignStatus == 1
+            && (!_battlefieldsByLegion.TryGetValue(o.Id, out var obf) || obf.Finished));
         var nowSec = _clock.UnixSeconds;
         var bf = new BattlefieldInstance
         {
@@ -565,8 +589,25 @@ public sealed partial class LegionService
             .Select(a => new Messages.LbEndActorInfo(a.ActorId, a.Score, a.Dead, a.Kill, a.ScoreTime, true)).ToArray();
         broadcast.Add(new(129, Messages.BuildMid129BattleEnd(winCamp, prizeType, endA, endB)));
 
-        // 重置报名标记，允许继续开启下一场军团战
-        if (_legions.TryGetValue(bf.LegionAId, out var la)) la.BattleSignStatus = 0;
-        if (_legions.TryGetValue(bf.LegionBId, out var lb)) lb.BattleSignStatus = 0;
+        // 累加雇佣兵击杀数并在战后释放已雇佣的雇佣兵，重置报名标记并落盘
+        foreach (var actor in bf.Actors.Values)
+        {
+            if (actor.Kill > 0 && _mercenaries.TryGetValue(actor.ActorId, out var mercRec))
+                mercRec.KillNum += actor.Kill;
+        }
+        void ResetLegionAfterBattle(long lid)
+        {
+            if (!_legions.TryGetValue(lid, out var lg)) return;
+            lg.BattleSignStatus = 0;
+            foreach (var mid in lg.Hiring.MercenaryActorIds)
+                if (_mercenaries.TryGetValue(mid, out var mr) && mr.HiredByLegionId == lid)
+                    mr.HiredByLegionId = 0;
+            lg.Hiring.MercenaryActorIds.Clear();
+        }
+        ResetLegionAfterBattle(bf.LegionAId);
+        ResetLegionAfterBattle(bf.LegionBId);
+        _battlefieldsByLegion.Remove(bf.LegionAId);
+        _battlefieldsByLegion.Remove(bf.LegionBId);
+        SaveLocked();
     }
 }

@@ -98,11 +98,12 @@ public sealed class CultivationService(CultivationConfig config, IClock? clock =
                 _shopConfig.GetRewards(chest.Param2) is { Count: > 0 } chestRewards)
                 return ApplyFixedRewardChest(state, data, req.Id, req.Count, req.IsPushItemList, chestRewards);
 
-            // 好感送礼：判定依据是「param 是一个已拥有的角色」。这一步必须排在
-            // 精力道具之前——道具 7/8 既是好感礼物又是精力药，客户端用 param 区分，
-            // 先当成体力药就会把一次送礼变成一瓶体力。
+            // 好感送礼：判定依据是「param 是一个已拥有的角色」（或非体力道具的好感礼物）。
+            // 道具 7（淡海糖果）在部分配置里同时标了好感与体力：param != 0 走送礼，param == 0 走体力恢复。
             var favorExp = config.GetFavorItemExp(req.Id);
-            if (favorExp > 0 || (!config.Strict && req.Param != 0 && data.Map("chars").ContainsKey(PlayerState.Key(req.Param))))
+            var hasStaminaRestore = config.GetStaminaRestore(req.Id) is not null;
+            if ((favorExp > 0 && (req.Param != 0 || !hasStaminaRestore))
+                || (!config.Strict && req.Param != 0 && data.Map("chars").ContainsKey(PlayerState.Key(req.Param))))
                 return ApplyFavorGift(state, data, req.Id, req.Count, req.Param, favorExp > 0 ? favorExp : 100L);
 
             // 精力道具（军用单兵口粮 / 淡海糖果）：补回指挥点数 items[4]，并推进 EV=17。
@@ -199,9 +200,11 @@ public sealed class CultivationService(CultivationConfig config, IClock? clock =
 
             if (config.GetSkinBuyRule(req.Id, req.TargetId) is { } skinRule)
             {
+                if (req.Count != 1)
+                    return Error(58, Consts.OP_ITEM_EXCHANGE_PARAM_ERROR, $"[exchange] skin buy count must be 1, got {req.Count}");
                 if (PlayerState.ItemCount(data, skinRule.SkinItemId) >= 1)
                     return Error(58, Consts.OP_ITEM_EXCHANGE_PARAM_ERROR, $"[exchange] skin {skinRule.SkinItemId} already owned");
-                var cost = checked(skinRule.CostCount * req.Count);
+                var cost = skinRule.CostCount;
                 if (!PlayerState.TryConsumeItem(data, req.Id, cost))
                     return Error(58, Consts.OP_ITEM_NOT_ENOUGH, $"[exchange] insufficient skin currency {req.Id} need={cost}");
                 PlayerState.AddItem(data, skinRule.SkinItemId, 1L);
@@ -216,6 +219,8 @@ public sealed class CultivationService(CultivationConfig config, IClock? clock =
             else if (config.Strict)
                 return Error(58, Consts.OP_ITEM_EXCHANGE_PARAM_ERROR, $"[exchange] unsupported pair src={req.Id} target={req.TargetId}");
 
+            if (PlayerState.ItemCount(data, req.Id) < req.Count)
+                return Error(58, Consts.OP_ITEM_NOT_ENOUGH, $"[exchange] insufficient src {req.Id} need={req.Count}");
             var tracker = new TaskTracker();
             var trackTasks = TaskService.IsActive(data);
             var fullSync = trackTasks && SyncActiveTasks(data, tracker);
@@ -440,28 +445,38 @@ public sealed class CultivationService(CultivationConfig config, IClock? clock =
     /// </summary>
     private OpReply ApplyEnergyPurchase(PlayerState state, OrderedMap data, long count)
     {
+        const int dailyLimit = 5;
         var tracker = new TaskTracker();
         var trackTasks = TaskService.IsActive(data);
         var fullSync = trackTasks && SyncActiveTasks(data, tracker);
-        const int dailyLimit = 5;
+
         var logic = data.Map("logic");
         var bought = (int)logic.Int("13");
-        if (bought + count > dailyLimit)
-            return Error(58, Consts.OP_ITEM_EXCHANGE_PARAM_ERROR,
+        if (count > dailyLimit - bought)
+        {
+            if (fullSync) state.SaveUnderLock();
+            return Error(58, Consts.OP_EXCHANGE_STAMINA_LIMIT,
                 $"[buy-energy] rejected bought={bought} request={count} limit={dailyLimit}");
+        }
 
         long totalDiamond = 0, totalEnergy = 0;
         for (var i = 0; i < count; i++)
         {
             var step = bought + i + 1;
             if (!TaskCfg.EnergyPurchases.TryGetValue(step, out var row))
+            {
+                if (fullSync) state.SaveUnderLock();
                 return Error(58, Consts.OP_ITEM_EXCHANGE_PARAM_ERROR, $"[buy-energy] missing ladder step={step}");
+            }
             totalDiamond += row.Price;
             totalEnergy += row.EnergyPointGet;
         }
 
-        if (!PlayerState.TryConsumeItem(data, ActorLevelTable.ItemDiamond, totalDiamond))
+        if (!ItemLedger.ConsumeItem(data, ActorLevelTable.ItemDiamond, totalDiamond, track: trackTasks, tracker: tracker))
+        {
+            if (fullSync) state.SaveUnderLock();
             return Error(58, Consts.OP_ITEM_NOT_ENOUGH, $"[buy-energy] insufficient diamond need={totalDiamond}");
+        }
 
         var interval = Math.Max(1, _shopConfig?.Global.EnergyRecoverSeconds ?? EnergyService.DefaultRecoverSeconds);
         var energyChanged = false;
@@ -657,6 +672,9 @@ public sealed class CultivationService(CultivationConfig config, IClock? clock =
         IReadOnlyList<ShopConfig.RewardEntry> rewards)
     {
         var tracker = new TaskTracker();
+        if (PlayerState.ItemCount(data, chestId) < count)
+            return Error(28, Consts.OP_ITEM_NOT_ENOUGH, $"[use_item] insufficient chest {chestId} x{count}");
+
         var trackTasks = TaskService.IsActive(data);
         var fullSync = trackTasks && SyncActiveTasks(data, tracker);
         if (!ItemLedger.ConsumeItem(data, chestId, count, track: trackTasks, tracker: tracker))
@@ -665,6 +683,7 @@ public sealed class CultivationService(CultivationConfig config, IClock? clock =
         var nowSec = (_clock?.UtcNow ?? DateTimeOffset.UtcNow).ToUnixTimeSeconds();
         var grants = new List<(long Id, long Count)>();
         var addedChars = new List<long>();
+        var addedVehicles = new List<byte[]>();
         var logicDelta = new OrderedMap();
 
         foreach (var entry in rewards)
@@ -676,6 +695,7 @@ public sealed class CultivationService(CultivationConfig config, IClock? clock =
                 grants.AddRange(outcome.DisplayRewards);
                 foreach (var cid in outcome.AddedCharacters)
                     if (!addedChars.Contains(cid)) addedChars.Add(cid);
+                addedVehicles.AddRange(outcome.AddedVehicles);
                 foreach (var (k, v) in outcome.LogicDelta)
                     logicDelta[k] = v;
             }
@@ -693,6 +713,8 @@ public sealed class CultivationService(CultivationConfig config, IClock? clock =
         var frames = new List<GachaEngine.Message>();
         if (addedChars.Count > 0)
             frames.Add(new(13, Messages.BuildMid13(data.Map("chars"), Vehicles(data), 0, addedChars.ToArray())));
+        if (addedVehicles.Count > 0)
+            frames.Add(new(13, Messages.BuildMid13(new OrderedMap(), addedVehicles, isAll: 0)));
         if (isPushItemList && merged.Count > 0)
             frames.Add(new(23, Messages.BuildMid23(ShopService.SRC_USE_ITEM_CHEST, chestId,
                 merged.Select(r => r.Id).ToArray(), merged.Select(r => r.Count).ToArray())));
@@ -714,7 +736,7 @@ public sealed class CultivationService(CultivationConfig config, IClock? clock =
         if (!PlayerState.TryConsumeItem(data, itemId, count))
             return Error(28, Consts.OP_ITEM_NOT_ENOUGH, $"[favor] insufficient gift {itemId} x{count}");
 
-        GrantLikabilityExp(data, config, roleId, checked(count * expPerItem), out _, out var level, out var exp);
+        GrantLikabilityExp(data, config, roleId, checked(count * expPerItem), out var levelUpRewards, out var level, out var exp);
 
         // 送礼推进 EV=23（按礼物总个数计），并让「好感等级」类成就同步刷新。
         var tracker = new TaskTracker();
@@ -727,11 +749,15 @@ public sealed class CultivationService(CultivationConfig config, IClock? clock =
         }
         state.SaveUnderLock();
 
-        var frames = new List<GachaEngine.Message>
+        var frames = new List<GachaEngine.Message>();
+        if (levelUpRewards.Count > 0)
         {
-            new(12, Messages.BuildMid12ForState(data)),
-            new(13, Messages.BuildMid13(chars, Vehicles(data), 0, [roleId]))
-        };
+            var mergedLvRewards = TaskService.Merge(levelUpRewards);
+            frames.Add(new(23, Messages.BuildMid23(Consts.SRC_LIKELY_LEVEL_UP, roleId,
+                mergedLvRewards.Select(r => r.Id).ToArray(), mergedLvRewards.Select(r => r.Count).ToArray())));
+        }
+        frames.Add(new(12, Messages.BuildMid12ForState(data)));
+        frames.Add(new(13, Messages.BuildMid13(chars, Vehicles(data), 0, [roleId])));
         ShopService.AppendTaskDeltaFrame(frames, data, tracker, fullSync);
         frames.Add(new(10, Messages.BuildMid10(28)));
         return new(0, frames.ToArray(), $"[favor] cid={roleId} gift={itemId}x{count} -> lv={level} exp={exp}");

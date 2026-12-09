@@ -580,7 +580,7 @@ public static partial class Messages
 
     /// <summary><c>mid=5 Gt_Clt_Disconnect</c>：<c>f1 int32 reason</c>。</summary>
     public static byte[] BuildMid5Disconnect(int reason) =>
-        reason != 0 ? Wire.Vi(1, unchecked((ulong)(uint)reason)) : [];
+        reason != 0 ? Wire.Vi(1, unchecked((ulong)(long)reason)) : [];
 
     /// <summary><c>mid=7 L_Clt_LoginResult</c>：<c>f1 uint32 result</c>。</summary>
     public static byte[] BuildMid7LoginResult(int result) =>

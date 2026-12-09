@@ -94,6 +94,7 @@ public static class LevelStarRewardService
         public SortedDictionary<long, SortedDictionary<long, long>> BySource { get; } = [];
         public SortedSet<long> ChangedLevels { get; } = [];
         public SortedSet<long> ChangedGroups { get; } = [];
+        public TaskTracker? TaskTracker { get; set; }
         public bool Granted => BySource.Count > 0;
         internal void Add(long source, (long Id, long Count) reward)
         {
@@ -106,14 +107,26 @@ public static class LevelStarRewardService
     {
         var mask = GroupMask(data, group.Id);
         SetMask(data, "levelGroups", group.Id, mask | (1L << tier));
-        foreach (var reward in group.Rewards[tier]) { PlayerState.AddItem(data, reward.Id, reward.Count, expiry); result.Add(SrcChapterStar, reward); }
+        var track = TaskService.IsActive(data);
+        result.TaskTracker ??= track ? new TaskTracker() : null;
+        foreach (var reward in group.Rewards[tier])
+        {
+            ItemLedger.AddItem(data, reward.Id, reward.Count, track: track, tracker: result.TaskTracker, expiry: expiry);
+            result.Add(SrcChapterStar, reward);
+        }
         result.ChangedGroups.Add(group.Id);
     }
 
     private static void ClaimStar(OrderedMap data, LevelCfg cfg, int star, ClaimResult result, long expiry)
     {
         SetMask(data, "levelStarRewards", cfg.Id, LevelMask(data, cfg.Id) | (1L << star));
-        foreach (var reward in cfg.Rewards[star]) { PlayerState.AddItem(data, reward.Id, reward.Count, expiry); result.Add(SrcStar1 + star, reward); }
+        var track = TaskService.IsActive(data);
+        result.TaskTracker ??= track ? new TaskTracker() : null;
+        foreach (var reward in cfg.Rewards[star])
+        {
+            ItemLedger.AddItem(data, reward.Id, reward.Count, track: track, tracker: result.TaskTracker, expiry: expiry);
+            result.Add(SrcStar1 + star, reward);
+        }
         result.ChangedLevels.Add(cfg.Id);
     }
 
@@ -123,7 +136,7 @@ public static class LevelStarRewardService
     /// <summary>mid=24：star&gt;0 领取对应档位；star==0（「全部领取」）领取该章节全部可领的档位与单关星级奖励（兼容仅含单关星级奖励的资源关组）。</summary>
     public static ClaimResult ClaimGroup(OrderedMap data, long groupId, long star, long expiry)
     {
-        var result = new ClaimResult { ResultCode = 1 };
+        var result = new ClaimResult { ResultCode = Consts.OP_LEVEL_NO_REWARDS };
         if (groupId is <= 0 or > int.MaxValue) return result;
         var group = GetGroup(groupId);
         var gid = (int)groupId;
@@ -147,19 +160,24 @@ public static class LevelStarRewardService
                     for (var j = 0; j < 3; j++)
                         if (StarClaimable(data, Levels[id], j)) ClaimStar(data, Levels[id], j, result, expiry);
         }
-        if (result.Granted) result.ResultCode = 0;
+        if (result.Granted)
+        {
+            result.ResultCode = 0;
+            if (result.TaskTracker is not null) TaskService.EvaluateAll(data, result.TaskTracker);
+        }
         return result;
     }
 
     /// <summary>mid=180：领取单关第 levelStar（1..3）颗星的奖励。</summary>
     public static ClaimResult ClaimLevel(OrderedMap data, long levelId, long levelStar, long expiry)
     {
-        var result = new ClaimResult { ResultCode = 1 };
+        var result = new ClaimResult { ResultCode = Consts.OP_LEVEL_NO_REWARDS };
         if (!Levels.TryGetValue(levelId, out var cfg) || levelStar is < 1 or > 3) return result;
         var j = (int)levelStar - 1;
         if (!StarClaimable(data, cfg, j)) return result;
         ClaimStar(data, cfg, j, result, expiry);
         result.ResultCode = 0;
+        if (result.TaskTracker is not null) TaskService.EvaluateAll(data, result.TaskTracker);
         return result;
     }
 }

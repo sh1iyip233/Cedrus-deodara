@@ -129,20 +129,47 @@ public sealed class LegionPveService
         return StateAccess.Run(() =>
         {
             var data = state.Data;
-            var root = Root(data, true)!;
-            if (root.Int("manualMapId") != 0)
-                return Fail(161, Consts.OP_LEGION_PVE_BATTLE_EXIST, $"[legion-pve] start battle already active map={root.Int("manualMapId")}");
+            var rootRO = Root(data, false);
+            if (rootRO is not null && rootRO.Int("manualMapId") != 0)
+                return Fail(161, Consts.OP_LEGION_PVE_BATTLE_EXIST, $"[legion-pve] start battle already active map={rootRO.Int("manualMapId")}");
 
-            var records = ReadLongList(root.Get("mapRecords") as List<object?>);
+            var records = ReadLongList(rootRO?.Get("mapRecords") as List<object?>);
             if (map.PrerequisiteMapId != 0 && !records.Contains(map.PrerequisiteMapId))
                 return Fail(161, Consts.OP_LEGION_PVE_MAP_NOT_UNLOCK, $"[legion-pve] start map={map.Id} requires pass {map.PrerequisiteMapId}");
 
             if (map.CostItemId > 0 && PlayerState.ItemCount(data, map.CostItemId) < 1)
                 return Fail(161, Consts.OP_LEGION_PVE_COST_NOT_ENOUGH, $"[legion-pve] start missing cost item={map.CostItemId}");
 
+            // 校验出战单位未阵亡（hp <= 0 需先复活）
+            if (rootRO is not null)
+            {
+                var curCharsHp = rootRO.Get("charactersHp") as OrderedMap;
+                var curVehHp = rootRO.Get("vehiclesHp") as OrderedMap;
+                foreach (var t in req.Teams)
+                {
+                    var allUnits = t.UnitIds.Where(u => u > 0).ToList();
+                    if (t.Commander > 0 && !allUnits.Contains(t.Commander)) allUnits.Insert(0, t.Commander);
+                    foreach (var uid in allUnits)
+                    {
+                        var k = PlayerState.Key(uid);
+                        if (TeamData.IsVehicleId(uid))
+                        {
+                            if (curVehHp is not null && curVehHp.ContainsKey(k) && ReadFloat(curVehHp.Get(k)) <= 0f)
+                                return Fail(161, Consts.OP_LEGION_PVE_VEHICLE_ERROR, $"[legion-pve] start dead vehicle={uid}");
+                        }
+                        else
+                        {
+                            if (curCharsHp is not null && curCharsHp.ContainsKey(k) && ReadFloat(curCharsHp.Get(k)) <= 0f)
+                                return Fail(161, Consts.OP_LEGION_PVE_CHAR_ERROR, $"[legion-pve] start dead char={uid}");
+                        }
+                    }
+                }
+            }
+
             var nowSec = _clock.UnixSeconds;
             if (saveEnabled)
             {
+                var root = Root(data, true)!;
                 if (map.CostItemId > 0) PlayerState.AddItem(data, map.CostItemId, -1, 0);
                 root["manualMapId"] = map.Id;
                 root["manualTime"] = nowSec;
@@ -186,8 +213,12 @@ public sealed class LegionPveService
                 state.SaveUnderLock();
             }
 
-            return new PveReply(Consts.OP_OK,
-                [new(171, BuildMid171(data, FlagManualData | FlagUsedData | FlagHpData)), new(10, Messages.BuildMid10(161, Consts.OP_OK))],
+            var startFrames = new List<GachaEngine.Message>();
+            if (saveEnabled && map.CostItemId > 0)
+                startFrames.Add(new(12, Messages.BuildMid12ForState(data)));
+            startFrames.Add(new(171, BuildMid171(data, FlagManualData | FlagUsedData | FlagHpData)));
+            startFrames.Add(new(10, Messages.BuildMid10(161, Consts.OP_OK)));
+            return new PveReply(Consts.OP_OK, startFrames.ToArray(),
                 $"[legion-pve] start ok map={map.Id} teams={req.Teams.Length}");
         });
     }

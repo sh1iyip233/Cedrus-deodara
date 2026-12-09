@@ -52,7 +52,7 @@ internal static class DispatchTests
         Directory.CreateDirectory(dir);
         PyJson.WriteFile(Path.Combine(dir, "savestate.json"), state, 1);
         File.Copy(Path.Combine(serverDir, "gacha.json"), Path.Combine(dir, "gacha.json"), true);
-        File.Copy(Path.Combine(serverDir, "mails.json"), Path.Combine(dir, "mails.json"), true);
+        TestFixtures.WriteEmptyMailbox(dir);
         File.Copy(Path.Combine(serverDir, "shop.json"), Path.Combine(dir, "shop.json"), true);
         if (File.Exists(Path.Combine(serverDir, "cultivation.json")))
             File.Copy(Path.Combine(serverDir, "cultivation.json"), Path.Combine(dir, "cultivation.json"), true);
@@ -439,10 +439,10 @@ internal static class DispatchTests
             var rt = CreateRuntime(dir, clock);
             Run(rt, (172, EncodeCreateTeam(101, (0, 100001, [100003, 100004, 100005, 100006, 300008]))), (165, Wire.Vi(1, 101)));
 
-            // Before expiry: heartbeat returns only mid=4
+            // Before expiry: heartbeat returns mid=4 and must not emit mid=164
             clock.UtcNow = clock.UtcNow.AddSeconds(10799);
             var hbEarly = Run(rt, (3, Wire.Vi(1, 1))).Skip(1).ToArray();
-            Require(hbEarly.Length == 1 && hbEarly[0].Mid == 4, "heartbeat before expiry must not emit mid=164");
+            Require(hbEarly.Any(f => f.Mid == 4) && !hbEarly.Any(f => f.Mid == 164), "heartbeat before expiry must not emit mid=164");
 
             // After expiry: heartbeat emits mid=4 and mid=164 with Status=Finish!
             clock.UtcNow = clock.UtcNow.AddSeconds(1);

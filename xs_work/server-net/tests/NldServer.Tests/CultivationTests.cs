@@ -47,7 +47,7 @@ internal static class CultivationTests
         Directory.CreateDirectory(dir);
         PyJson.WriteFile(Path.Combine(dir, "savestate.json"), state, 1);
         File.Copy(Path.Combine(serverDir, "gacha.json"), Path.Combine(dir, "gacha.json"), true);
-        File.Copy(Path.Combine(serverDir, "mails.json"), Path.Combine(dir, "mails.json"), true);
+        TestFixtures.WriteEmptyMailbox(dir);
         if (includeCultivationJson)
             File.Copy(Path.Combine(serverDir, "cultivation.json"), Path.Combine(dir, "cultivation.json"), true);
         File.WriteAllText(Path.Combine(dir, "raffle_variant.txt"), "il=all,dupil=0");

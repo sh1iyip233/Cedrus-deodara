@@ -523,14 +523,15 @@ public static class StageService
         var buckets = new List<RewardBucket>();
         long nextIndex = 0;
 
-        if (levelId != 0 && StageData.TryGetLevel(levelId, out var lv) && lv.NormalRewardIds.Length > 0)
+        if (levelId != 0 && StageData.TryGetLevel(levelId, out var lv)
+            && (lv.NormalRewardIds.Length > 0 || lv.RandomRewardIds.Length > 0 || lv.PremiumRewardIds.Length > 0))
         {
             var bonusMul = 1;
             var exclusions = System.Collections.Frozen.FrozenSet<long>.Empty;
             if (activities is not null && lv.ChapterId > 0 && TryGetChapter(lv.ChapterId, out var chForBonus))
                 (bonusMul, exclusions) = activities.GetLevelDropBonus(data, chForBonus.Type, nowSec);
 
-            var normal = RollRewardPools(lv.NormalRewardIds, rng, count);
+            var normal = lv.NormalRewardIds.Length > 0 ? RollRewardPools(lv.NormalRewardIds, rng, count) : [];
             if (bonusMul > 1) normal = ApplyDropMultiplier(normal, bonusMul, exclusions);
             if (!includeActorExp)
                 normal = normal.Where(x => x.Id != ActorLevelTable.ItemActorExp).ToList();

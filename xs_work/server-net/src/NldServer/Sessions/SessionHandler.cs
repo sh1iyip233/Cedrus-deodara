@@ -203,7 +203,7 @@ public sealed class SessionHandler(ServerRuntime runtime)
                             if(o.TutorialReward!=0)
                             {
                                 var defaultNick=$"nld{ctx.ActorId}";
-                                var curNick=J.Str(sprops.Get(PlayerState.Key(Consts.PROP_NICKNAME)));
+                                var curNick=sprops.Str(PlayerState.Key(Consts.PROP_NICKNAME));
                                 var setNickKey=PlayerState.Key(Consts.PROP_SET_NICK_TIME);
                                 if((curNick.Length==0||curNick==defaultNick)&&props.Int(setNickKey)>0)
                                     props[setNickKey]=0L;
@@ -280,7 +280,10 @@ public sealed class SessionHandler(ServerRuntime runtime)
                         await writer.SendAsync(148); await Pause(200);
                         var frames=o.NoPatch18?runtime.Replay.State:runtime.Patcher.Patch(ctx,runtime.Replay.State,o.Node0,bind.LoginKey,bind.ServerId,isEnhanced:true);
                         var bytes=Wire.Cat(frames.Select(FrameCodec.Encode)); await writer.SendRawAsync(bytes);
-                        await writer.SendAsync(9,Messages.BuildMid9GameLoginResult(Consts.LR_SUCCESS));
+                        if(!frames.Any(f=>ReplayFrames.Mid(f)==9))
+                            await writer.SendAsync(9,Messages.BuildMid9GameLoginResult(Consts.LR_SUCCESS));
+                        if(!string.IsNullOrWhiteSpace(hotCfg.Notice))
+                            await writer.SendAsync(64,Messages.BuildMid64HorseLight(hotCfg.Notice));
                         pushed=true; guideStep=25; guideSub=1; log.Write($"  -> relogin pushed {frames.Length} frames ({bytes.Length} B)");
                     }
                 }
@@ -307,7 +310,8 @@ public sealed class SessionHandler(ServerRuntime runtime)
                     case 157:
                     {
                         var bindMailReq=Messages.ParseBindMail(body);
-                        var bindRes=runtime.Accounts.BindMail(ctx.ActorId,bindMailReq);
+                        var curNick157=StateAccess.Run(()=>ctx.State.Data.Map("sprops").Str(PlayerState.Key(Consts.PROP_NICKNAME)));
+                        var bindRes=runtime.Accounts.BindMail(ctx.ActorId,bindMailReq,ctx.AccountKey,curNick157);
                         log.Write($"  {bindRes.LogLine}");
                         if(bindRes.OpResult==Consts.OP_OK&&o.Save!=0)
                         {
@@ -637,7 +641,7 @@ public sealed class SessionHandler(ServerRuntime runtime)
                         if(exchange.ReturnCode==0)
                         {
                             var coin=runtime.Gacha.GetPool(exchangeGid)?.Int("patioCoin",Consts.PATIO_COIN_ITEM)??0;
-                            var balance=ctx.State.Snapshot().Map("items").List(PlayerState.Key(coin))[0];
+                            var balance=ctx.State.Snapshot().Map("items").Get(PlayerState.Key(coin)) is List<object?> bl&&bl.Count>0?bl[0]:0L;
                             log.Write($"  [patio] success gacha={exchangeGid} index={exchangeIndex} cid={exchange.Drawn[0]} point_left({coin})={balance} -> frames={PyFormat.List(exchange.Frames.Select(f=>f.Mid).ToArray())}");
                             await PushUnlockedHeadDiffAsync(before55);
                         }
@@ -799,16 +803,32 @@ public sealed class SessionHandler(ServerRuntime runtime)
                         if(o.MailMode!=0&&mailIds.Count>0)
                         {
                             var before38=SnapshotUnlockedHeads();
-                            var claim=ctx.Mail.Claim(ctx.State,mailIds);
+                            var claim=ctx.Mail.Claim(ctx.State,mailIds,convertVehicles:o.TutorialReward!=0);
                             log.Write($"  [mail] -> granted [{string.Join(", ",claim.Granted.Select(g=>$"({g.Id}, {g.Count})"))}] items_total={ctx.State.Snapshot().Map("items").Count}");
                             if(claim.Props is not null) { await writer.SendAsync(11,claim.Props); await Pause(50); }
                             if(claim.Characters is not null) { await writer.SendAsync(13,claim.Characters); await Pause(50); }
+                            if(claim.Vehicles is not null) { await writer.SendAsync(13,claim.Vehicles); await Pause(50); }
                             if(claim.Items is not null) { await writer.SendAsync(12,claim.Items); await Pause(50); }
-                            await writer.SendAsync(33,claim.Mails!); log.Write("  [mail] -> mid=33 refresh after claim"); await Pause(50);
+                            if(claim.Mails is not null) { await writer.SendAsync(33,claim.Mails); log.Write("  [mail] -> mid=33 refresh after claim"); await Pause(50); }
                             if(o.Save!=0&&claim.Granted.Length>0)
+                            {
+                                var bpChanged=false;
+                                byte[]? bpMid15=null;
+                                byte[]? bpMid12=null;
                                 await SendTaskDeltaAsync(ctx,writer,log,(d,t)=>{foreach(var (gid,gcount) in claim.Granted){
                                     t.OnItemAdded(d,gid,gcount);
-                                    BattlePassService.ConsumeExpItems(d,gid,gcount);}});
+                                    var bpRes=BattlePassService.ConsumeExpItems(d,gid,gcount);
+                                    if(bpRes.Gained>0||bpRes.NewLevel!=bpRes.OldLevel) bpChanged=true;
+                                }
+                                if(bpChanged)
+                                {
+                                    var bpLogic=d.Map("logic");
+                                    bpMid15=Messages.BuildMid15(new OrderedMap{["14"]=bpLogic.Int("14"),["17"]=bpLogic.Int("17"),["20"]=bpLogic.Int("20")},isAll:0);
+                                    bpMid12=Messages.BuildMid12ForState(d);
+                                }});
+                                if(bpMid12 is not null) await writer.SendAsync(12,bpMid12);
+                                if(bpMid15 is not null) await writer.SendAsync(15,bpMid15);
+                            }
                             await PushUnlockedHeadDiffAsync(before38);
                         }
                         await writer.SendAsync(10,Wire.Vi(1,38)); break;
@@ -1406,7 +1426,8 @@ public sealed class SessionHandler(ServerRuntime runtime)
                     case 156:
                     {
                         var bindFbReq=Messages.ParseBindFacebook(body);
-                        var fbRes=runtime.Accounts.BindFacebook(ctx.ActorId,bindFbReq);
+                        var curNick156=StateAccess.Run(()=>ctx.State.Data.Map("sprops").Str(PlayerState.Key(Consts.PROP_NICKNAME)));
+                        var fbRes=runtime.Accounts.BindFacebook(ctx.ActorId,bindFbReq,ctx.AccountKey,curNick156);
                         log.Write($"  {fbRes.LogLine}");
                         if(fbRes.OpResult==Consts.OP_OK&&o.Save!=0)
                         {
@@ -1651,7 +1672,8 @@ public sealed class SessionHandler(ServerRuntime runtime)
         finally
         {
             var nowSec=runtime.Clock.UnixSeconds;
-            if(enhancedAuth&&pushed&&o.Save!=0)
+            var wasCurrent=runtime.Sessions.Unregister(activeSession,nowSec,runtime.Accounts.Config,revokeOnClose);
+            if(enhancedAuth&&pushed&&o.Save!=0&&wasCurrent)
             {
                 var onlineDuration=Math.Max(0L,nowSec-activeSession.ConnectedAtUnix);
                 StateAccess.Run(()=>
@@ -1662,7 +1684,6 @@ public sealed class SessionHandler(ServerRuntime runtime)
                     ctx.State.SaveUnderLock();
                 });
             }
-            runtime.Sessions.Unregister(activeSession,nowSec,runtime.Accounts.Config,revokeOnClose);
             try { sessionCts.Cancel(); } catch(ObjectDisposedException) { }
             if(watchdogTask is not null) { try { await watchdogTask; } catch { } }
             log.Write($"[close] {peer} frames={index}");

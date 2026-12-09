@@ -9,6 +9,11 @@ namespace NldServer.Net;
 /// <summary>
 /// 轻量级纯用户态 HTTP/1.1 请求/响应封装（基于 <see cref="TcpListener"/>，不依赖 Windows <c>HTTP.sys</c> / URLACL）。
 /// </summary>
+public sealed class MiniHttpException(int statusCode, string message) : Exception(message)
+{
+    public int StatusCode { get; } = statusCode;
+}
+
 public sealed class MiniHttpRequest
 {
     public string Method { get; init; } = "GET";
@@ -41,31 +46,51 @@ public sealed class MiniHttpResponse
     public Task SendEmptyAsync(int statusCode, CancellationToken ct = default) =>
         SendBytesAsync(statusCode, "text/plain; charset=utf-8", [], ct);
 
-    public Task SendJsonAsync(int statusCode, OrderedMap payload, CancellationToken ct = default)
+    public Task SendJsonAsync(int statusCode, OrderedMap payload, CancellationToken ct = default, bool headOnly = false)
     {
         var bytes = Encoding.UTF8.GetBytes(PyJson.Dumps(payload));
-        return SendBytesAsync(statusCode, "application/json; charset=utf-8", bytes, ct);
+        return SendBytesAsync(statusCode, "application/json; charset=utf-8", bytes, ct, headOnly);
     }
 
-    public async Task SendBytesAsync(int statusCode, string contentType, byte[] body, CancellationToken ct = default)
+    public async Task SendBytesAsync(int statusCode, string contentType, byte[] body, CancellationToken ct = default, bool headOnly = false)
     {
         if (_sent) return;
         _sent = true;
 
+        var headBytes = BuildHeaderBytes(statusCode, contentType, body.Length);
+        await _stream.WriteAsync(headBytes, ct);
+        if (!headOnly && body.Length > 0)
+            await _stream.WriteAsync(body, ct);
+        await _stream.FlushAsync(ct);
+    }
+
+    public async Task SendFileAsync(int statusCode, string contentType, string filePath, bool headOnly = false, CancellationToken ct = default)
+    {
+        if (_sent) return;
+        _sent = true;
+
+        var info = new FileInfo(filePath);
+        var headBytes = BuildHeaderBytes(statusCode, contentType, info.Length);
+        await _stream.WriteAsync(headBytes, ct);
+        if (!headOnly && info.Length > 0)
+        {
+            await using var fs = new FileStream(filePath, FileMode.Open, FileAccess.Read, FileShare.Read, 64 * 1024, useAsync: true);
+            await fs.CopyToAsync(_stream, 64 * 1024, ct);
+        }
+        await _stream.FlushAsync(ct);
+    }
+
+    private byte[] BuildHeaderBytes(int statusCode, string contentType, long contentLength)
+    {
         var sb = new StringBuilder(256);
         sb.Append("HTTP/1.1 ").Append(statusCode).Append(' ').Append(ReasonPhrase(statusCode)).Append("\r\n");
         sb.Append("Content-Type: ").Append(contentType).Append("\r\n");
-        sb.Append("Content-Length: ").Append(body.Length.ToString(CultureInfo.InvariantCulture)).Append("\r\n");
+        sb.Append("Content-Length: ").Append(contentLength.ToString(CultureInfo.InvariantCulture)).Append("\r\n");
         sb.Append("Connection: close\r\n");
         foreach (var (name, value) in _headers)
             sb.Append(name).Append(": ").Append(value).Append("\r\n");
         sb.Append("\r\n");
-
-        var headBytes = Encoding.ASCII.GetBytes(sb.ToString());
-        await _stream.WriteAsync(headBytes, ct);
-        if (body.Length > 0)
-            await _stream.WriteAsync(body, ct);
-        await _stream.FlushAsync(ct);
+        return Encoding.ASCII.GetBytes(sb.ToString());
     }
 
     private static string ReasonPhrase(int code) => code switch
@@ -78,6 +103,7 @@ public sealed class MiniHttpResponse
         403 => "Forbidden",
         404 => "Not Found",
         413 => "Payload Too Large",
+        431 => "Request Header Fields Too Large",
         500 => "Internal Server Error",
         _ => "OK",
     };
@@ -87,6 +113,8 @@ public static class MiniHttpParser
 {
     private const int MaxHeaderBytes = 64 * 1024;
     private const int MaxBodyBytes = 2 * 1024 * 1024;
+    private const int MaxChunkLineBytes = 8 * 1024;
+    private static readonly byte[] Continue100Bytes = Encoding.ASCII.GetBytes("HTTP/1.1 100 Continue\r\n\r\n");
 
     public static async Task<MiniHttpRequest?> ReadRequestAsync(NetworkStream stream, CancellationToken ct)
     {
@@ -102,7 +130,7 @@ public static class MiniHttpParser
             if (n <= 0) return null;
             headerBuf.Write(chunk, 0, n);
             if (headerBuf.Length > MaxHeaderBytes)
-                throw new InvalidOperationException("HTTP 请求头过大");
+                throw new MiniHttpException(431, "HTTP 请求头过大");
 
             var raw = headerBuf.GetBuffer();
             var len = (int)headerBuf.Length;
@@ -124,7 +152,8 @@ public static class MiniHttpParser
         if (lines.Length == 0) return null;
 
         var reqLine = lines[0].Split(' ', StringSplitOptions.RemoveEmptyEntries);
-        if (reqLine.Length < 2) return null;
+        if (reqLine.Length < 2)
+            throw new MiniHttpException(400, "无效的 HTTP 请求行");
 
         var method = reqLine[0].Trim().ToUpperInvariant();
         var rawTarget = reqLine[1].Trim();
@@ -146,8 +175,24 @@ public static class MiniHttpParser
         var qIdx = rawTarget.IndexOf('?');
         var pathRaw = qIdx >= 0 ? rawTarget[..qIdx] : rawTarget;
         var queryRaw = qIdx >= 0 ? rawTarget[(qIdx + 1)..] : "";
-        var path = Uri.UnescapeDataString(pathRaw);
-        var query = ParseQuery(queryRaw);
+        string path;
+        Dictionary<string, string> query;
+        try
+        {
+            path = Uri.UnescapeDataString(pathRaw);
+            query = ParseQuery(queryRaw);
+        }
+        catch (UriFormatException)
+        {
+            throw new MiniHttpException(400, "无效的 URL 编码");
+        }
+
+        if (headers.TryGetValue("Expect", out var expectVal) &&
+            expectVal.Contains("100-continue", StringComparison.OrdinalIgnoreCase))
+        {
+            await stream.WriteAsync(Continue100Bytes, ct);
+            await stream.FlushAsync(ct);
+        }
 
         // 读取请求体
         byte[] body = [];
@@ -156,24 +201,29 @@ public static class MiniHttpParser
         {
             body = await ReadChunkedBodyAsync(stream, extra, extraLen, ct);
         }
-        else if (headers.TryGetValue("Content-Length", out var clStr) &&
-                 int.TryParse(clStr, NumberStyles.Integer, CultureInfo.InvariantCulture, out var contentLength) &&
-                 contentLength > 0)
+        else if (headers.TryGetValue("Content-Length", out var clStr))
         {
-            if (contentLength > MaxBodyBytes)
-                throw new InvalidOperationException("HTTP 请求体超过限制");
-            body = new byte[contentLength];
-            var copied = 0;
-            if (extra is not null && extraLen > 0)
+            if (!long.TryParse(clStr.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var contentLengthLong) || contentLengthLong < 0)
+                throw new MiniHttpException(400, "无效的 Content-Length");
+            if (contentLengthLong > MaxBodyBytes)
+                throw new MiniHttpException(413, "HTTP 请求体超过限制");
+            var contentLength = (int)contentLengthLong;
+            if (contentLength > 0)
             {
-                copied = Math.Min(extraLen, contentLength);
-                Buffer.BlockCopy(extra, 0, body, 0, copied);
-            }
-            while (copied < contentLength)
-            {
-                var n = await stream.ReadAsync(body.AsMemory(copied, contentLength - copied), ct);
-                if (n <= 0) break;
-                copied += n;
+                body = new byte[contentLength];
+                var copied = 0;
+                if (extra is not null && extraLen > 0)
+                {
+                    copied = Math.Min(extraLen, contentLength);
+                    Buffer.BlockCopy(extra, 0, body, 0, copied);
+                }
+                while (copied < contentLength)
+                {
+                    var n = await stream.ReadAsync(body.AsMemory(copied, contentLength - copied), ct);
+                    if (n <= 0)
+                        throw new MiniHttpException(400, "HTTP 请求体被截断");
+                    copied += n;
+                }
             }
         }
 
@@ -221,8 +271,10 @@ public static class MiniHttpParser
                         return line;
                     }
                 }
+                if (pending.Length > MaxChunkLineBytes)
+                    throw new MiniHttpException(400, "chunked 头行过长");
                 var n = await stream.ReadAsync(buf, ct);
-                if (n <= 0) throw new EndOfStreamException("chunked 行读取提前结束");
+                if (n <= 0) throw new MiniHttpException(400, "chunked 行读取提前结束");
                 pending.Position = pending.Length;
                 pending.Write(buf, 0, n);
             }
@@ -233,12 +285,26 @@ public static class MiniHttpParser
             var sizeLine = await ReadLineAsync();
             var semi = sizeLine.IndexOf(';');
             if (semi >= 0) sizeLine = sizeLine[..semi];
-            var size = int.Parse(sizeLine.Trim(), NumberStyles.HexNumber, CultureInfo.InvariantCulture);
-            if (size == 0) break;
-            if (output.Length + size > MaxBodyBytes)
-                throw new InvalidOperationException("chunked 请求体超过限制");
+            if (!long.TryParse(sizeLine.Trim(), NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out var sizeLong) || sizeLong < 0)
+                throw new MiniHttpException(400, "无效的 chunked 块大小");
+            if (sizeLong == 0)
+            {
+                // 消费可选 trailer 头与终止空行（若仍有剩余字节或对端发送了结尾 CRLF）
+                while (pending.Length >= 2)
+                {
+                    var trailer = await ReadLineAsync();
+                    if (trailer.Length == 0) break;
+                }
+                break;
+            }
+            if (sizeLong > MaxBodyBytes || output.Length + sizeLong > MaxBodyBytes)
+                throw new MiniHttpException(413, "chunked 请求体超过限制");
+            var size = (int)sizeLong;
             await EnsureBytesAsync(size + 2);
-            output.Write(pending.GetBuffer(), 0, size);
+            var arr = pending.GetBuffer();
+            if (arr[size] != '\r' || arr[size + 1] != '\n')
+                throw new MiniHttpException(400, "chunked 块结尾缺少 CRLF");
+            output.Write(arr, 0, size);
             ConsumePending(pending, size + 2);
         }
 

@@ -31,8 +31,22 @@ public sealed class PlayerState
             var fresh = new PlayerState(path, Defaults()); fresh.SaveUnderLock(); return fresh;
         }
         OrderedMap data;
-        try { data = (OrderedMap)PyJson.ReadFile(path)!; }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException or FormatException or System.Text.DecoderFallbackException)
+        try
+        {
+            if (PyJson.ReadFile(path) is not OrderedMap parsed)
+                throw new FormatException("savestate root must be JSON object");
+            data = parsed;
+            foreach (var (key, value) in Defaults()) data.SetDefault(key, value);
+            foreach (var key in new[] { "props", "sprops", "items", "logic", "levels", "chars" })
+            {
+                var map = new OrderedMap();
+                foreach (var (id, value) in data.Map(key)) map[Key(long.Parse(id, CultureInfo.InvariantCulture))] = value;
+                data[key] = map;
+            }
+            data["raffleLogs"] = data.List("raffleLogs").ToList();
+            data["rafflePity"] = StateAccess.Clone(data.Map("rafflePity"));
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or FormatException or InvalidCastException or NullReferenceException or System.Text.DecoderFallbackException)
         {
             // 存档读不出来时的既有语义（G2 的 corrupt 向量固化）：
             //   读盘失败 -> 内存用默认值，但**原文件保持原样不动**，只有后续显式 Save 才写盘。
@@ -45,15 +59,6 @@ public sealed class PlayerState
             catch (UnauthorizedAccessException) { }
             data = Defaults();
         }
-        foreach (var (key, value) in Defaults()) data.SetDefault(key, value);
-        foreach (var key in new[] { "props", "sprops", "items", "logic", "levels", "chars" })
-        {
-            var map = new OrderedMap();
-            foreach (var (id, value) in data.Map(key)) map[Key(long.Parse(id, CultureInfo.InvariantCulture))] = value;
-            data[key] = map;
-        }
-        data["raffleLogs"] = data.List("raffleLogs").ToList();
-        data["rafflePity"] = StateAccess.Clone(data.Map("rafflePity"));
         return new PlayerState(path, data);
     });
     public OrderedMap Snapshot() => StateAccess.Run(() => StateAccess.Clone(Data));
@@ -114,16 +119,16 @@ public sealed class PlayerState
                         id = checked((long)f.NumberValue);
                         break;
                     case 2 when f.Type == 2:
-                        comps.AddRange(NldServer.Proto.Wire.Unpack(f.Bytes).Select(x => checked((long)x)));
+                        comps.AddRange(NldServer.Proto.Wire.Unpack(f.Bytes).Select(x => unchecked((long)x)));
                         break;
                     case 2 when f.Type == 0:
-                        comps.Add(checked((long)f.NumberValue));
+                        comps.Add(unchecked((long)f.NumberValue));
                         break;
                     case 3 when f.Type == 2:
-                        paints.AddRange(NldServer.Proto.Wire.Unpack(f.Bytes).Select(x => checked((long)x)));
+                        paints.AddRange(NldServer.Proto.Wire.Unpack(f.Bytes).Select(x => unchecked((long)x)));
                         break;
                     case 3 when f.Type == 0:
-                        paints.Add(checked((long)f.NumberValue));
+                        paints.Add(unchecked((long)f.NumberValue));
                         break;
                 }
             }

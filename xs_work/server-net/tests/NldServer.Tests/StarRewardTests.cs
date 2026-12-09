@@ -56,7 +56,7 @@ internal static class StarRewardTests
         Directory.CreateDirectory(dir);
         PyJson.WriteFile(Path.Combine(dir, "savestate.json"), state, 1);
         File.Copy(Path.Combine(serverDir, "gacha.json"), Path.Combine(dir, "gacha.json"), true);
-        File.Copy(Path.Combine(serverDir, "mails.json"), Path.Combine(dir, "mails.json"), true);
+        TestFixtures.WriteEmptyMailbox(dir);
         File.WriteAllText(Path.Combine(dir, "raffle_variant.txt"), "il=all,dupil=0");
         return dir;
     }
@@ -208,11 +208,11 @@ internal static class StarRewardTests
             Require(delta.Length == 1 && delta[0].Id == 100001 && delta[0].Collect.SequenceEqual(new long[] { 1, 1, 2 }), "mid=18 delta marks star 3 as Rewarded");
             Require(Wire.Walk(frames[2].Body).All(f => f.Number != 1) , "mid=18 delta is incremental (isAll absent)");
             Require(Messages.ParsePairs(frames[3].Body).GetValueOrDefault(1) == 180 && Messages.ParsePairs(frames[3].Body).GetValueOrDefault(2) == 0, "OpResult(180, ok)");
-            Require(Messages.ParsePairs(frames[4].Body).GetValueOrDefault(2) == 1, "second claim of the same star must be rejected (rc=1)");
+            Require(Messages.ParsePairs(frames[4].Body).GetValueOrDefault(2) == Consts.OP_LEVEL_NO_REWARDS, "second claim of the same star must be rejected (rc=22014)");
             Require(Diamonds(runtime.State.Snapshot()) == 5020, "diamonds credited exactly once");
 
             var bad = Request(runtime, (180, Wire.Cat(Wire.Vi(1, 300002), Wire.Vi(2, 1))), (180, Wire.Cat(Wire.Vi(1, 100001), Wire.Vi(2, 4))), (180, Wire.Cat(Wire.Vi(1, 999999), Wire.Vi(2, 1))));
-            Require(bad.Count == 3 && bad.All(f => f.Mid == 10 && Messages.ParsePairs(f.Body).GetValueOrDefault(2) == 1), "invalid level/star requests are rejected without side effects");
+            Require(bad.Count == 3 && bad.All(f => f.Mid == 10 && Messages.ParsePairs(f.Body).GetValueOrDefault(2) == Consts.OP_LEVEL_NO_REWARDS), "invalid level/star requests are rejected without side effects");
             Require(Diamonds(runtime.State.Snapshot()) == 5020, "rejected claims grant nothing");
 
             // 未获得的星不能领。
@@ -223,7 +223,7 @@ internal static class StarRewardTests
             {
                 var r2 = Runtime(dir2);
                 var f2 = Request(r2, (180, Wire.Cat(Wire.Vi(1, 100001), Wire.Vi(2, 2))));
-                Require(f2.Count == 1 && Messages.ParsePairs(f2[0].Body).GetValueOrDefault(2) == 1 && Diamonds(r2.State.Snapshot()) == 5000, "unearned star is not claimable");
+                Require(f2.Count == 1 && Messages.ParsePairs(f2[0].Body).GetValueOrDefault(2) == Consts.OP_LEVEL_NO_REWARDS && Diamonds(r2.State.Snapshot()) == 5000, "unearned star is not claimable");
             }
             finally { Cleanup(dir2); }
         }
@@ -243,8 +243,8 @@ internal static class StarRewardTests
             Require(list.GetValueOrDefault(1) == 5 && list.GetValueOrDefault(2) == 1000, "mid=23 uses ChapterStar (5) with groupId as sourceId");
             Require(Items23(frames[0].Body).SequenceEqual(new Dictionary<long, long> { [2] = 10 }), "5-star tier pays 10 diamonds");
             Require(ParseGroups(frames[2].Body).SequenceEqual(new[] { (1000L, 1L) }) && ParseLevelInfos(frames[2].Body).Length == 0, "mid=18 delta carries only the group mask bit0");
-            Require(Messages.ParsePairs(frames[4].Body).GetValueOrDefault(2) == 1, "repeat tier claim is rejected");
-            Require(Messages.ParsePairs(frames[5].Body).GetValueOrDefault(2) == 1, "tier not in StarList is rejected");
+            Require(Messages.ParsePairs(frames[4].Body).GetValueOrDefault(2) == Consts.OP_LEVEL_NO_REWARDS, "repeat tier claim is rejected");
+            Require(Messages.ParsePairs(frames[5].Body).GetValueOrDefault(2) == Consts.OP_LEVEL_NO_REWARDS, "tier not in StarList is rejected");
             Require(Diamonds(runtime.State.Snapshot()) == 5010, "tier credited once");
 
             // 积分不够：3 颗星的存档不能领 5 星档；但 star=0 全部领取会领掉该关已达成的单关 3 颗星奖励 (10+10+20)。
@@ -255,7 +255,7 @@ internal static class StarRewardTests
                 var f2 = Request(r2, (24, GroupReq(1000, 5)), (24, GroupReq(1000, 0)));
                 var mids2 = f2.Select(f => f.Mid).ToList();
                 Require(mids2.SequenceEqual(new[] { 10, 23, 23, 23, 12, 18, 10 }), $"expected [10,23,23,23,12,18,10], got [{string.Join(",", mids2)}]");
-                Require(Messages.ParsePairs(f2[0].Body).GetValueOrDefault(2) == 1, "3/15 stars cannot claim the 5-star tier");
+                Require(Messages.ParsePairs(f2[0].Body).GetValueOrDefault(2) == Consts.OP_LEVEL_NO_REWARDS, "3/15 stars cannot claim the 5-star tier");
                 Require(Diamonds(r2.State.Snapshot()) == 5040 && LevelStarRewardService.GroupMask(r2.State.Snapshot(), 1000) == 0,
                     "claim-all with only level stars available credits 40 diamonds without marking chapter tier");
             }
@@ -270,7 +270,7 @@ internal static class StarRewardTests
             var delta = ParseLevelInfos(all[5].Body);
             Require(delta.Length == 5 && delta.All(x => x.Collect.SequenceEqual(new long[] { 2, 2, 2 })), "every level star becomes Rewarded");
             Require(ParseGroups(all[5].Body).SequenceEqual(new[] { (1000L, 7L) }), "group mask covers all three tiers");
-            Require(Messages.ParsePairs(all[7].Body).GetValueOrDefault(2) == 1, "second claim-all has nothing to claim");
+            Require(Messages.ParsePairs(all[7].Body).GetValueOrDefault(2) == Consts.OP_LEVEL_NO_REWARDS, "second claim-all has nothing to claim");
             Require(Diamonds(runtime.State.Snapshot()) == 5000 + 10 + 270, "total diamonds");
 
             // 资源关组（无 StarList 章节档位，仅含单关星级 P 币奖励）：star=0 全部领取仍应发放 200101..200103 的 P 币。

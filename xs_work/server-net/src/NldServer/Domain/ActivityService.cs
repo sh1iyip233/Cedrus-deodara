@@ -59,6 +59,12 @@ public sealed class ActivityService
 
             var existing = ActivityState.GetWindow(data, actId);
             var (start, end, status) = ResolveWindow(data, def, existing, dayStart, nowSec);
+            var renewedExpired = existing is { EndTime: > 0 } exWin
+                && exWin.EndTime <= nowSec
+                && def.BornDayCount == 0
+                && !_config.WindowOverrides.ContainsKey(actId)
+                && status == ActivityData.StatusRunning
+                && (end == 0 || end > nowSec);
 
             if (def.Type == ActivityType.GoodsShow && ActivityData.GoodsShows.TryGetValue(def.ConfigId, out var gs))
             {
@@ -69,6 +75,16 @@ public sealed class ActivityService
             if (existing is null || existing.Value.StartTime != start || existing.Value.EndTime != end || existing.Value.Status != status)
             {
                 ActivityState.SetWindow(data, actId, start, end, status);
+                changed = true;
+            }
+
+            if (renewedExpired)
+            {
+                // 续期新轮次活动时重置签到/里程碑状态，避免上一轮满签导致新轮次永远报 520001
+                if (def.Type == ActivityType.Sign)
+                    ActivityState.SetSign(data, actId, 0, 1, dayKey);
+                else if (def.Type == ActivityType.Task)
+                    ActivityState.SetTaskRewardIndex(data, actId, 0);
                 changed = true;
             }
 
@@ -191,6 +207,8 @@ public sealed class ActivityService
             {
                 start = nowSec - 86400;
                 end = start + DefaultWindowSpanSeconds;
+                status = ActivityData.StatusRunning;
+                ActivityState.SetWindow(data, id, start, end, status);
                 renewed.Add($"{id}->{end}");
             }
 
@@ -630,7 +648,7 @@ public sealed class ActivityService
         return (display, addedChars);
     }
 
-    private static GachaEngine.Message[] BuildRejectedFrames(
+    private GachaEngine.Message[] BuildRejectedFrames(
         OrderedMap data,
         TaskService.SyncResult sync,
         TaskTracker tracker,
@@ -640,6 +658,7 @@ public sealed class ActivityService
         var frames = new List<GachaEngine.Message>();
         if (sync.Changed || tracker.Changed)
         {
+            _state.SaveUnderLock();
             if (TaskService.BuildMid16Frame(data, tracker, sync.FullSyncNeeded) is { } m16)
                 frames.Add(new(16, m16));
         }

@@ -331,6 +331,12 @@ public sealed class CultivationConfig
     public long? GetExchangeRate(long srcId, long targetId) => exchanges.TryGetValue((srcId, targetId), out var rate) ? rate : null;
     public SkinTarget? GetSkinItemTarget(long skinItemId) => skinItems.TryGetValue(skinItemId, out var target) ? target : null;
     public SkinBuyRule? GetSkinBuyRule(long costItemId, long skinCfgId) => skinBuys.TryGetValue((costItemId, skinCfgId), out var rule) ? rule : null;
+    public long? GetSkinItemByCostItem(long costItemId)
+    {
+        foreach (var kv in skinBuys)
+            if (kv.Key.CostItemId == costItemId) return kv.Value.SkinItemId;
+        return null;
+    }
 
     /// <summary>
     /// 精力道具的单体恢复量。取值来自 <c>actorcfg_item</c>：<c>Type=5</c>（体力道具）且

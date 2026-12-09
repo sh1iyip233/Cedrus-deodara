@@ -79,7 +79,7 @@ public sealed class AccountService
                 ? nextConfig.TokenSecret
                 : _tokenSecret;
             _tokenSecret = effectiveSecret;
-            _config = AuthConfig.Load(Path.GetDirectoryName(_accountsPath)!, effectiveSecret);
+            _config = nextConfig.WithTokenSecret(effectiveSecret);
         }
     }
 
@@ -87,8 +87,8 @@ public sealed class AccountService
     {
         try
         {
-            if (!File.Exists(path)) return false;
-            return PyJson.ReadFile(path) is OrderedMap m && J.Str(m.Get("tokenSecret")).Length > 0;
+            if (string.IsNullOrEmpty(path) || !File.Exists(path)) return false;
+            return PyJson.ReadFile(path) is OrderedMap m && m.Str("tokenSecret").Trim().Length > 0;
         }
         catch { return false; }
     }
@@ -99,7 +99,7 @@ public sealed class AccountService
         try
         {
             if (PyJson.ReadFile(_accountsPath) is not OrderedMap root) return;
-            var fileSecret = J.Str(root.Get("tokenSecret"));
+            var fileSecret = root.Str("tokenSecret").Trim();
             if (fileSecret.Length > 0 && !_config.IsLoadedFromFile)
                 _tokenSecret = fileSecret;
             else if (fileSecret.Length > 0 && !HasExplicitSecret(_config.FilePath))
@@ -114,8 +114,10 @@ public sealed class AccountService
                     var rec = FromMap(k, row);
                     if (rec.ActorId <= 0 || rec.AccountKey.Length == 0) continue;
                     StoreLocked(rec);
-                    var fb = J.Str(row.Get("facebook"));
-                    if (fb.Length > 0) _facebookByActor[rec.ActorId] = fb;
+                    var fb = row.Str("facebook").Trim();
+                    // 自动自愈历史因 J.Str(null) 写入的 "None" 脏值
+                    if (fb.Length > 0 && !string.Equals(fb, "None", StringComparison.Ordinal))
+                        _facebookByActor[rec.ActorId] = fb;
                     if (rec.ActorId >= _nextActorId) _nextActorId = rec.ActorId + 1;
                 }
             }
@@ -289,26 +291,44 @@ public sealed class AccountService
     }
 
     /// <summary>绑定邮箱与密码（<c>mid=157 Clt_G_BindMail</c>）。</summary>
-    public BindMailResult BindMail(long actorId, Messages.BindMailReq req)
+    public BindMailResult BindMail(long actorId, Messages.BindMailReq req, string? fallbackAccountKey = null, string? fallbackNickname = null)
     {
         var mail = req.Mail.Trim();
         if (mail.Length == 0 || !mail.Contains('@', StringComparison.Ordinal) || mail.StartsWith('@') || mail.EndsWith('@'))
-            return new(Consts.LR_LOGIN_PARAM_ERROR, mail, $"[auth] bind mail invalid format '{mail}'");
+            return new(Consts.OP_ACCOUNT_BIND_PARAM_ERROR, mail, $"[auth] bind mail invalid format '{mail}'");
 
         lock (_gate)
         {
             var mailKey = $"mail:{mail.ToLowerInvariant()}";
             if (_byKey.TryGetValue(mailKey, out var conflict) && conflict.ActorId != actorId)
-                return new(Consts.LR_MAIL_ACCOUNT_EXIST, mail, $"[auth] bind mail already exists '{mail}'");
+                return new(Consts.OP_ACCOUNT_BIND_MAIL_EXIST, mail, $"[auth] bind mail already exists '{mail}'");
 
             foreach (var other in _byActor.Values)
             {
                 if (other.ActorId != actorId && string.Equals(other.Mail, mail, StringComparison.OrdinalIgnoreCase))
-                    return new(Consts.LR_MAIL_ACCOUNT_EXIST, mail, $"[auth] bind mail already used by actor={other.ActorId}");
+                    return new(Consts.OP_ACCOUNT_BIND_MAIL_EXIST, mail, $"[auth] bind mail already used by actor={other.ActorId}");
             }
 
             if (!_byActor.TryGetValue(actorId, out var rec))
-                return new(Consts.LR_ACTOR_ID_ERROR, mail, $"[auth] bind mail unknown actor={actorId}");
+            {
+                if (actorId <= 0 || string.IsNullOrWhiteSpace(fallbackAccountKey))
+                    return new(Consts.OP_ACCOUNT_DATA_ERROR, mail, $"[auth] bind mail unknown actor={actorId}");
+                var now = _clock.UnixSeconds;
+                rec = new AccountRecord(
+                    ActorId: actorId,
+                    AccountKey: fallbackAccountKey,
+                    LoginType: Consts.LOGIN_BILIBILI,
+                    Nickname: string.IsNullOrWhiteSpace(fallbackNickname) ? $"nld{actorId}" : fallbackNickname,
+                    PasswordSalt: "",
+                    PasswordHash: "",
+                    Mail: "",
+                    Banned: false,
+                    NldToken: "",
+                    TokenExpires: 0,
+                    CreatedAt: now,
+                    LastLogin: now,
+                    LastIp: "");
+            }
 
             var salt = rec.PasswordSalt;
             var hash = rec.PasswordHash;
@@ -318,9 +338,15 @@ public sealed class AccountService
                 hash = HashPassword(req.Password, salt);
             }
 
+            var nextAccountKey = rec.AccountKey;
             if (rec.Mail.Length > 0 && !string.Equals(rec.Mail, mail, StringComparison.OrdinalIgnoreCase))
-                _byKey.Remove($"mail:{rec.Mail.Trim().ToLowerInvariant()}");
-            var updated = rec with { Mail = mail, PasswordSalt = salt, PasswordHash = hash };
+            {
+                var oldMailKey = $"mail:{rec.Mail.Trim().ToLowerInvariant()}";
+                _byKey.Remove(oldMailKey);
+                if (string.Equals(rec.AccountKey, oldMailKey, StringComparison.OrdinalIgnoreCase))
+                    nextAccountKey = mailKey;
+            }
+            var updated = rec with { AccountKey = nextAccountKey, Mail = mail, PasswordSalt = salt, PasswordHash = hash };
             StoreLocked(updated);
             SaveLocked();
             return new(Consts.OP_OK, mail, $"[auth] bind mail ok actor={actorId} mail={mail}");
@@ -328,7 +354,7 @@ public sealed class AccountService
     }
 
     /// <summary>绑定 Facebook 账号（<c>mid=156 Clt_G_BindFacebook</c>）。</summary>
-    public BindFacebookResult BindFacebook(long actorId, Messages.BindFacebookReq req)
+    public BindFacebookResult BindFacebook(long actorId, Messages.BindFacebookReq req, string? fallbackAccountKey = null, string? fallbackNickname = null)
     {
         var fb = req.FbAccount.Trim();
         if (fb.Length == 0 || fb.Length > 128)
@@ -344,6 +370,25 @@ public sealed class AccountService
 
             if (_facebookByActor.TryGetValue(actorId, out var existingFb) && existingFb.Length > 0)
                 return new(Consts.OP_ACCOUNT_BIND_FB_EXIST, existingFb, $"[auth] bind facebook already bound actor={actorId}");
+
+            if (!_byActor.ContainsKey(actorId) && actorId > 0 && !string.IsNullOrWhiteSpace(fallbackAccountKey))
+            {
+                var now = _clock.UnixSeconds;
+                StoreLocked(new AccountRecord(
+                    ActorId: actorId,
+                    AccountKey: fallbackAccountKey,
+                    LoginType: Consts.LOGIN_BILIBILI,
+                    Nickname: string.IsNullOrWhiteSpace(fallbackNickname) ? $"nld{actorId}" : fallbackNickname,
+                    PasswordSalt: "",
+                    PasswordHash: "",
+                    Mail: "",
+                    Banned: false,
+                    NldToken: "",
+                    TokenExpires: 0,
+                    CreatedAt: now,
+                    LastLogin: now,
+                    LastIp: ""));
+            }
 
             _facebookByActor[actorId] = fb;
             if (_byActor.ContainsKey(actorId)) SaveLocked();
@@ -554,7 +599,7 @@ public sealed class AccountService
                     return new(Consts.LR_LOGIN_PARAM_ERROR, "", "", "", true, "mail invalid");
                 if (_config.StrictAuth && d4.Length == 0 && d2.Length == 0)
                     return new(Consts.LR_LOGIN_PARAM_ERROR, "", "", "", true, "mail missing password/code");
-                return new(Consts.LR_SUCCESS, $"mail:{d0.ToLowerInvariant()}", d4, d0, d4.Length > 0, "ok");
+                return new(Consts.LR_SUCCESS, $"mail:{d0.ToLowerInvariant()}", d4, d0, true, "ok");
 
             case Consts.LOGIN_BILIBILI:
             case Consts.LOGIN_NONE:
@@ -645,18 +690,18 @@ public sealed class AccountService
 
     private static AccountRecord FromMap(string key, OrderedMap row) => new(
         ActorId: row.Int("actorId"),
-        AccountKey: J.Str(row.Get("accountKey", key)),
+        AccountKey: row.Str("accountKey", key),
         LoginType: (int)row.Int("loginType", Consts.LOGIN_BILIBILI),
-        Nickname: J.Str(row.Get("nickname")),
-        PasswordSalt: J.Str(row.Get("passwordSalt")),
-        PasswordHash: J.Str(row.Get("passwordHash")),
-        Mail: J.Str(row.Get("mail")),
+        Nickname: row.Str("nickname"),
+        PasswordSalt: row.Str("passwordSalt"),
+        PasswordHash: row.Str("passwordHash"),
+        Mail: row.Str("mail"),
         Banned: J.Truth(row.Get("banned")),
-        NldToken: J.Str(row.Get("nldToken")),
+        NldToken: row.Str("nldToken"),
         TokenExpires: row.Int("tokenExpires"),
         CreatedAt: row.Int("createdAt"),
         LastLogin: row.Int("lastLogin"),
-        LastIp: J.Str(row.Get("lastIp")));
+        LastIp: row.Str("lastIp"));
 
     private static OrderedMap ToMap(AccountRecord rec) => new()
     {

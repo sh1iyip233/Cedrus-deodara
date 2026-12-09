@@ -51,6 +51,7 @@ public sealed class OrderedMap : OrderedMap<string, object?>
         return this[key];
     }
     public long Int(string key, long fallback = 0) => J.Int(Get(key, fallback));
+    public string Str(string key, string fallback = "") => J.OptStr(Get(key), fallback);
     public OrderedMap Map(string key) => (OrderedMap)this[key]!;
     public List<object?> List(string key) => (List<object?>)this[key]!;
 }
@@ -64,6 +65,7 @@ public static class J
         null => "None", bool b => b ? "True" : "False", double d => PyJson.FloatRepr(d),
         _ => Convert.ToString(value, CultureInfo.InvariantCulture) ?? ""
     };
+    public static string OptStr(object? value, string fallback = "") => value is null ? fallback : Str(value);
     public static bool Truth(object? value) => value switch
     {
         null => false, bool b => b, string s => s.Length != 0, ICollection c => c.Count != 0,

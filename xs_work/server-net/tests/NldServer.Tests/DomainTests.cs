@@ -11,7 +11,7 @@ namespace NldServer.Tests;
 
 internal static class DomainTests
 {
-    private static string root = "", golden = "", evidence = "", baseline = "";
+    private static string root = "", golden = "", evidence = "";
     private static readonly IClock Clock = new FixedClock();
     public static IEnumerable<(string Name, Action Run)> Create(string[] args)
     {
@@ -19,7 +19,6 @@ internal static class DomainTests
         while (!File.Exists(Path.Combine(directory.FullName, "NldServer.sln"))) directory = directory.Parent ?? throw new InvalidOperationException("Missing server-net root");
         root = directory.FullName; golden = Path.Combine(root,"tests/golden/g2"); evidence = Path.Combine(root,"evidence/g2");
         if (!Directory.Exists(golden)) throw new InvalidOperationException("Generate G2 fixtures first");
-        baseline = Path.GetFullPath(Path.Combine(root,"..",(string)Map("provenance.json")["baseline"]!));
         Directory.CreateDirectory(evidence);
         return
         [
@@ -151,7 +150,7 @@ internal static class DomainTests
     }
     private static GachaEngine Engine(string dir,ulong seed=20261111)
     {
-        File.Copy(Path.Combine(baseline,"server/gacha.json"),Path.Combine(dir,"gacha.json"),true);
+        File.WriteAllText(Path.Combine(dir,"gacha.json"),TestFixtures.FrozenGacha(root));
         return GachaEngine.Load(dir,new PythonRandom(seed),Clock);
     }
     private static void Frames(IReadOnlyList<GachaEngine.Message> actual,object? expected,string name) =>
@@ -159,7 +158,7 @@ internal static class DomainTests
     private static void Manifest()
     {
         foreach(var (file,hash) in Map("manifest.json")) Require(Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(Path.Combine(golden,file)))).ToLowerInvariant()==(string)hash!,"G2 fixture hash "+file);
-        foreach(var (file,hash) in Map("provenance.json").Map("oracleSha256")) Require(Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(Path.Combine(baseline,file)))).ToLowerInvariant()==(string)hash!,"G2 oracle hash "+file);
+        TestFixtures.VerifyOracleHashes(root, Map("provenance.json"));
         Require(Map("provenance.json").Map("counts").Int("pools")==47,"pool count");
     }
     private static void Defaults()
@@ -236,7 +235,7 @@ internal static class DomainTests
     {
         foreach(var row in Rows("headers.json"))
         {
-            var dir=Area("header-"+row["name"]); var cfg=(OrderedMap)PyJson.ReadFile(Path.Combine(baseline,"server/gacha.json"))!;
+            var dir=Area("header-"+row["name"]); var cfg=(OrderedMap)PyJson.Loads(TestFixtures.FrozenGacha(root))!;
             if(J.Truth(row["allActive"])) cfg["active_pools"]=cfg.Map("pools").Keys.Select(k=>(object?)long.Parse(k,CultureInfo.InvariantCulture)).ToList();
             PyJson.WriteFile(Path.Combine(dir,"gacha.json"),cfg);
             var state=State(dir,row.Map("initial")); var engine=GachaEngine.Load(dir,new PythonRandom(1),Clock);

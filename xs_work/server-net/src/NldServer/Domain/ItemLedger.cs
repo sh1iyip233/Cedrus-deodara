@@ -24,7 +24,7 @@ public static class ItemLedger
     public static List<(long Id, long Count)> AddItem(OrderedMap data, long itemId, long count,
         long expiry = Consts.DEFAULT_ITEM_EXPIRY, bool track = true, TaskTracker? tracker = null)
     {
-        if (count == 0) return [];
+        if (count <= 0) return [];
         PlayerState.AddItem(data, itemId, count, expiry);
         if (track) tracker?.OnItemAdded(data, itemId, count);
         return [(itemId, count)];
@@ -38,8 +38,8 @@ public static class ItemLedger
         var index = new Dictionary<long, int>();
         foreach (var (id, count) in items)
         {
-            if (count == 0) continue;
-            if (index.TryGetValue(id, out var slot)) merged[slot] = (id, merged[slot].Item2 + count);
+            if (count <= 0) continue;
+            if (index.TryGetValue(id, out var slot)) merged[slot] = (id, checked(merged[slot].Item2 + count));
             else { index[id] = merged.Count; merged.Add((id, count)); }
         }
         foreach (var (id, count) in merged)
@@ -68,7 +68,10 @@ public static class ItemLedger
     {
         var totals = new Dictionary<long, long>();
         foreach (var (id, count) in costs)
-            if (count > 0) totals[id] = totals.GetValueOrDefault(id) + count;
+        {
+            if (count < 0) return false;
+            if (count > 0) totals[id] = checked(totals.GetValueOrDefault(id) + count);
+        }
         foreach (var (id, need) in totals)
             if (PlayerState.ItemCount(data, id) < need) return false;
         foreach (var (id, need) in totals)

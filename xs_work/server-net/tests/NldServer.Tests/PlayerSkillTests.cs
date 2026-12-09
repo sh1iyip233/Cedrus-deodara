@@ -60,7 +60,7 @@ internal static class PlayerSkillTests
         if (mails is not null)
             PyJson.WriteFile(Path.Combine(dir, "mails.json"), new OrderedMap { ["mails"] = mails }, 2);
         else
-            File.Copy(Path.Combine(serverDir, "mails.json"), Path.Combine(dir, "mails.json"), true);
+            TestFixtures.WriteEmptyMailbox(dir);
         File.WriteAllText(Path.Combine(dir, "raffle_variant.txt"), "il=all,dupil=0");
         return dir;
     }

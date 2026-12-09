@@ -392,9 +392,13 @@ public sealed class TaskProtocol
     internal static long MaxMainLevelId(OrderedMap data)
     {
         long max = 0;
-        foreach (var key in data.Map("levels").Keys)
+        var levels = data.Map("levels");
+        foreach (var key in levels.Keys)
         {
-            var id = long.Parse(key);
+            if (!long.TryParse(key, out var id)) continue;
+            if (levels.Get(key) is List<object?> rec && (rec.Count == 0 || !J.Truth(rec[0]))) continue;
+            var chType = StageData.TryGetChapterForLevel(id, out var ch) ? ch.Type : TaskCfg.ChapterTypeOf(id);
+            if (chType != 0) continue;
             if (max == 0 || id > max) max = id;
         }
         return max;

@@ -4,17 +4,31 @@ namespace NldServer.Domain;
 
 public static class StateAccess
 {
+    private static readonly AsyncLocal<int> HeldDepth = new();
     public static SemaphoreSlim Gate { get; } = new(1, 1);
+    public static bool IsHeldByCurrentFlow => HeldDepth.Value > 0;
     public static T Run<T>(Func<T> operation)
     {
         Gate.Wait();
-        try { return operation(); } finally { Gate.Release(); }
+        HeldDepth.Value++;
+        try { return operation(); }
+        finally
+        {
+            HeldDepth.Value--;
+            Gate.Release();
+        }
     }
     public static void Run(Action operation) => Run(() => { operation(); return true; });
     public static async Task<T> RunAsync<T>(Func<Task<T>> operation, CancellationToken cancellationToken = default)
     {
         await Gate.WaitAsync(cancellationToken);
-        try { return await operation(); } finally { Gate.Release(); }
+        HeldDepth.Value++;
+        try { return await operation(); }
+        finally
+        {
+            HeldDepth.Value--;
+            Gate.Release();
+        }
     }
     internal static T Clone<T>(T value) => (T)PyJson.Loads(PyJson.Dumps(value))!;
 

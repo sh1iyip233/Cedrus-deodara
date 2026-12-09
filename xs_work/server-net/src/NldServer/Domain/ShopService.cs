@@ -42,6 +42,7 @@ public sealed class ShopService
     private readonly IMailSink _mail;
     private readonly IClock _clock;
     private readonly PythonRandom _random;
+    private readonly long _battlePassSeason;
 
     public ShopService(
         PlayerState state,
@@ -49,7 +50,8 @@ public sealed class ShopService
         CultivationConfig cultivation,
         IMailSink mail,
         IClock clock,
-        PythonRandom? random = null)
+        PythonRandom? random = null,
+        long battlePassSeason = BattlePassService.CurrentSeason)
     {
         _state = state;
         _config = config;
@@ -57,6 +59,7 @@ public sealed class ShopService
         _mail = mail;
         _clock = clock;
         _random = random ?? new PythonRandom(null);
+        _battlePassSeason = battlePassSeason;
     }
 
     public ShopConfig Config => _config;
@@ -137,9 +140,6 @@ public sealed class ShopService
         }
 
         var logic = data.Map("logic");
-        var (_, dayEnd) = GameClock.DayWindowUnix(utcNow);
-        var (_, weekEnd) = GameClock.WeekWindowUnix(utcNow);
-        var (_, monthEnd) = GameClock.MonthWindowUnix(utcNow);
 
         if (prevDay != 0 && prevDay != dayKey)
         {
@@ -148,7 +148,9 @@ public sealed class ShopService
                     ShopState.ResetPurchasedCount(data, g.Id);
 
             ShopState.ClearAllHandRefresh(data);
-            ShopState.SetRolledGoods(data, 90201, RollShopGoods(config, 90201, random, ShopState.GetRolledGoods(data, 90201)));
+            foreach (var s in config.Shops.Values)
+                if (s.PickCount > 0 && s.RefreshType == 2)
+                    ShopState.SetRolledGoods(data, s.Id, RollShopGoods(config, s.Id, random, ShopState.GetRolledGoods(data, s.Id)));
 
             // 月卡跨日处理：若昨日在有效期内且未领取（logic[23] == 0），通过邮件 3000008 补发。
             var mpValidity = logic.Int("22");
@@ -207,7 +209,6 @@ public sealed class ShopService
                 logic["28"] = 0L;
             }
 
-            logic["0"] = dayEnd;
             reset = true;
         }
 
@@ -216,7 +217,6 @@ public sealed class ShopService
             foreach (var g in config.Goods.Values)
                 if (g.RefreshType == 3 || (config.GetShop(g.ShopId)?.RefreshType == 3 && g.RefreshType == 0))
                     ShopState.ResetPurchasedCount(data, g.Id);
-            logic["5"] = weekEnd;
             reset = true;
         }
 
@@ -225,7 +225,6 @@ public sealed class ShopService
             foreach (var g in config.Goods.Values)
                 if (g.RefreshType == 4 || (config.GetShop(g.ShopId)?.RefreshType == 4 && g.RefreshType == 0))
                     ShopState.ResetPurchasedCount(data, g.Id);
-            logic["8"] = monthEnd;
             reset = true;
         }
 
@@ -343,14 +342,29 @@ public sealed class ShopService
                     $"[shop] purchase rejected already owned unique item={goods.ItemId}");
 
             var purchased = ShopState.PurchasedCount(data, goods.Id);
-            if (goods.MaxPurchaseCount > 0 && purchased + req.Count > goods.MaxPurchaseCount)
+            if (goods.MaxPurchaseCount > 0 && req.Count > goods.MaxPurchaseCount - purchased)
                 return Error(43, OP_SHOP_PURCHASE_COUNT_NOT_ENOUGH,
                     $"[shop] purchase rejected limit goods={goods.Id} bought={purchased} req={req.Count} max={goods.MaxPurchaseCount}");
 
+            long totalCost, totalGrantCount;
+            try
+            {
+                totalCost = checked(goods.PriceCount * req.Count);
+                totalGrantCount = checked(goods.ItemCount * req.Count);
+            }
+            catch (OverflowException)
+            {
+                return Error(43, OP_SHOP_PURCHASE_COUNT_NOT_ENOUGH,
+                    $"[shop] purchase rejected overflow goods={goods.Id} req={req.Count}");
+            }
+
+            if (totalCost > 0 && PlayerState.ItemCount(data, goods.PriceId) < totalCost)
+                return Error(43, OP_SHOP_ITEM_NOT_ENOUGH,
+                    $"[shop] purchase rejected insufficient priceId={goods.PriceId} need={totalCost}");
+
             var tracker = new TaskTracker();
             var trackTasks = TaskService.IsActive(data);
-            var fullSync = trackTasks && TaskService.EnsureSynced(data, _mail, _clock.UtcNow, nowSec, tracker, evaluate: false).FullSyncNeeded;
-            var totalCost = checked(goods.PriceCount * req.Count);
+            var fullSync = trackTasks && TaskService.EnsureSynced(data, _mail, _clock.UtcNow, nowSec, tracker, _battlePassSeason, evaluate: false).FullSyncNeeded;
             if (totalCost > 0)
             {
                 if (!ItemLedger.ConsumeItem(data, goods.PriceId, totalCost, track: trackTasks, tracker: tracker))
@@ -361,12 +375,12 @@ public sealed class ShopService
             ShopState.AddPurchasedCount(data, goods.Id, req.Count);
             var isAutoOpenPack = itemDef is { Type: 5, StorageType: 2, Param1: 2, ShowInStorage: false }
                 && _config.GetRewards(itemDef.Param2).Count > 0;
-            var grant = GrantItemOrPack(data, _config, _cultivation, goods.ItemId, checked(goods.ItemCount * req.Count), nowSec, trackTasks ? tracker : null);
+            var grant = GrantItemOrPack(data, _config, _cultivation, goods.ItemId, totalGrantCount, nowSec, trackTasks ? tracker : null, _battlePassSeason);
 
             if (trackTasks)
             {
                 tracker.OnShopPurchase(data, req.ShopId, shop.ActivityId, req.Count);
-                TaskService.EvaluateAll(data, tracker);
+                TaskService.EvaluateAll(data, tracker, _battlePassSeason);
             }
 
             _state.SaveUnderLock();
@@ -430,7 +444,7 @@ public sealed class ShopService
             var costItemId = shop.RefreshItemId != 0 ? shop.RefreshItemId : ActorLevelTable.ItemDiamond;
             var tracker = new TaskTracker();
             var trackTasks = TaskService.IsActive(data);
-            var fullSync = trackTasks && TaskService.EnsureSynced(data, _mail, _clock.UtcNow, _clock.UnixSeconds, tracker, evaluate: false).FullSyncNeeded;
+            var fullSync = trackTasks && TaskService.EnsureSynced(data, _mail, _clock.UtcNow, _clock.UnixSeconds, tracker, _battlePassSeason, evaluate: false).FullSyncNeeded;
 
             if (price > 0 && !ItemLedger.ConsumeItem(data, costItemId, price, track: trackTasks, tracker: tracker))
                 return Error(128, OP_SHOP_ITEM_NOT_ENOUGH,
@@ -443,7 +457,7 @@ public sealed class ShopService
                 ShopState.ResetPurchasedCount(data, gid);
             ShopState.SetHandRefreshCount(data, req.ShopId, handCount + 1);
 
-            if (trackTasks) TaskService.EvaluateAll(data, tracker);
+            if (trackTasks) TaskService.EvaluateAll(data, tracker, _battlePassSeason);
             _state.SaveUnderLock();
 
             var frames = new List<GachaEngine.Message>
@@ -515,7 +529,9 @@ public sealed class ShopService
         if (itemId == 1230001 || itemDef is { Type: 2, Param1: 6 })
         {
             var baseTime = Math.Max(nowSec, logic.Int("22"));
-            var nextValidity = baseTime + 30L * 86400L * count;
+            var maxEnd = nowSec + config.Global.MonthlyMaxDays * 86400L;
+            var addSec = Math.Min(config.Global.MonthlyMaxDays * 86400L, 30L * 86400L * Math.Min(count, 100L));
+            var nextValidity = Math.Min(maxEnd, baseTime + addSec);
             logic["21"] = config.MonthlyPass.Id;
             logic["22"] = nextValidity;
             logic["30"] = 0L;

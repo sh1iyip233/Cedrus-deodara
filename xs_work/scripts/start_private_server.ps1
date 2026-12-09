@@ -21,8 +21,16 @@ if (-not (Test-Path -LiteralPath $gatewayExe)) {
 if ($PSBoundParameters.ContainsKey('Announce')) {
     Write-Warning '-Announce 为旧 MVP 脚本兼容参数；当前邮件内容请在 server/mails.json 中配置。'
 }
+$existing = Get-NetTCPConnection -LocalPort 32011 -State Listen -ErrorAction SilentlyContinue
+foreach ($c in $existing) {
+    $proc = Get-Process -Id $c.OwningProcess -ErrorAction SilentlyContinue
+    if ($proc -and $proc.ProcessName -eq 'NldServer') {
+        Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
+        Start-Sleep -Milliseconds 500
+    }
+}
 $serverArgs = @('--hold', '5400', '--variant', '3', '--node0', '300001',
-    '--avatar-mode', 'op', '--exit-mode', 'op,level', '--battle-mids', '120-220',
+    '--avatar-mode', 'op+base', '--exit-mode', 'op,level', '--battle-mids', '120-220',
     '--save', '1', '--mail-mode', '1', '--raffle-mode', '1')
 $gateway = Start-Process -FilePath $gatewayExe -ArgumentList $serverArgs `
     -WorkingDirectory $srv -WindowStyle Hidden -PassThru
@@ -34,6 +42,7 @@ Write-Host "[2/4] 连接模拟器 ..."
 & $adb -s $serial reverse tcp:32011 tcp:32011 | Out-Null
 
 Write-Host "[3/4] 设备重定向 121.196.0.0/16:32011 -> 本机 ..."
+& $adb -s $serial shell "su -c 'iptables -t nat -D OUTPUT -p tcp -d 121.196.0.0/16 --dport 32011 -j DNAT --to-destination 127.0.0.1:32011'" 2>$null
 & $adb -s $serial shell "su -c 'iptables -t nat -I OUTPUT -p tcp -d 121.196.0.0/16 --dport 32011 -j DNAT --to-destination 127.0.0.1:32011'"
 
 if (-not $NoApp) {

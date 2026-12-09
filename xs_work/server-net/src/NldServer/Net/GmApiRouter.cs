@@ -19,6 +19,8 @@ public sealed class GmApiRouter
     private readonly GmService _gm;
     private readonly GmAuth _auth;
 
+    public GmAuth Auth => _auth;
+
     public GmApiRouter(ServerRuntime runtime)
     {
         _runtime = runtime;
@@ -75,7 +77,7 @@ public sealed class GmApiRouter
         if (method == "POST" && path == "/api/gm/auth/login")
         {
             var body = await ReadJsonBodyAsync(req, ct);
-            var pwd = J.Str(body?.Get("password"));
+            var pwd = body?.Str("password") ?? "";
             if (!_auth.TryVerifyPassword(pwd))
             {
                 await WriteJsonAsync(res, 401, new OrderedMap
@@ -159,7 +161,7 @@ public sealed class GmApiRouter
         if (method == "POST" && path == "/api/gm/broadcast")
         {
             var body = await ReadJsonBodyAsync(req, ct);
-            var content = J.Str(body?.Get("content"));
+            var content = body?.Str("content") ?? "";
             var persist = body is not null && J.Truth(body.Get("persist"));
             await WriteActionAsync(res, await _gm.BroadcastNoticeAsync(content, persist, ct));
             return true;
@@ -169,10 +171,10 @@ public sealed class GmApiRouter
         {
             var body = await ReadJsonBodyAsync(req, ct);
             if (body is null) { await WriteBadRequestAsync(res, "无效的 JSON 请求体"); return true; }
-            bool? maint = body.ContainsKey("maintenance") ? J.Truth(body.Get("maintenance")) : null;
-            string? maintMsg = body.ContainsKey("maintenanceMessage") ? J.Str(body.Get("maintenanceMessage")) : null;
-            int? fixVer = body.ContainsKey("fixVersion") ? (int)body.Int("fixVersion") : null;
-            bool? forceKick = body.ContainsKey("forceKickOnVersionBump") ? J.Truth(body.Get("forceKickOnVersionBump")) : null;
+            bool? maint = body.ContainsKey("maintenance") && body.Get("maintenance") is not null ? J.Truth(body.Get("maintenance")) : null;
+            string? maintMsg = body.ContainsKey("maintenanceMessage") && body.Get("maintenanceMessage") is not null ? body.Str("maintenanceMessage") : null;
+            int? fixVer = body.ContainsKey("fixVersion") && body.Get("fixVersion") is not null ? (int)body.Int("fixVersion") : null;
+            bool? forceKick = body.ContainsKey("forceKickOnVersionBump") && body.Get("forceKickOnVersionBump") is not null ? J.Truth(body.Get("forceKickOnVersionBump")) : null;
             await WriteActionAsync(res, await _gm.UpdateServerControlAsync(maint, maintMsg, fixVer, forceKick, ct));
             return true;
         }
@@ -211,8 +213,8 @@ public sealed class GmApiRouter
             {
                 list = list.Where(a =>
                     a.Int("actorId").ToString(CultureInfo.InvariantCulture).Contains(q, StringComparison.OrdinalIgnoreCase)
-                    || J.Str(a.Get("accountKey")).Contains(q, StringComparison.OrdinalIgnoreCase)
-                    || J.Str(a.Get("nickname")).Contains(q, StringComparison.OrdinalIgnoreCase)).ToList();
+                    || a.Str("accountKey").Contains(q, StringComparison.OrdinalIgnoreCase)
+                    || a.Str("nickname").Contains(q, StringComparison.OrdinalIgnoreCase)).ToList();
             }
             await WriteJsonAsync(res, 200, new OrderedMap
             {
@@ -251,7 +253,7 @@ public sealed class GmApiRouter
                 var body = await ReadJsonBodyAsync(req, ct);
                 if (body is null) { await WriteBadRequestAsync(res, "无效的 JSON 请求体"); return true; }
                 long? OptLong(string k) => body.ContainsKey(k) && body.Get(k) is not null ? body.Int(k) : null;
-                string? OptStr(string k) => body.ContainsKey(k) && body.Get(k) is not null ? J.Str(body.Get(k)) : null;
+                string? OptStr(string k) => body.ContainsKey(k) && body.Get(k) is not null ? body.Str(k) : null;
                 await WriteActionAsync(res, await _gm.UpdatePlayerProfileAsync(
                     actorId,
                     OptLong("level"),
@@ -279,7 +281,7 @@ public sealed class GmApiRouter
             {
                 var body = await ReadJsonBodyAsync(req, ct);
                 if (body is null) { await WriteBadRequestAsync(res, "无效的 JSON 请求体"); return true; }
-                var mode = J.Str(body.Get("mode", "add"));
+                var mode = body.Str("mode", "add");
                 var showPopup = !body.ContainsKey("popup") || J.Truth(body.Get("popup"));
                 var items = ParseItemPairs(body.Get("items"));
                 if (items.Count == 0 && body.ContainsKey("id"))
@@ -308,7 +310,7 @@ public sealed class GmApiRouter
                 var cid = body.Int("id");
                 var maxOut = J.Truth(body.Get("maxOut"));
                 var maxAll = J.Truth(body.Get("maxAllOwned"));
-                long[]? skills = body.ContainsKey("skills") ? ParseLongList(body.Get("skills")) : null;
+                long?[]? skills = body.ContainsKey("skills") ? ParseNullableLongList(body.Get("skills")) : null;
                 await WriteActionAsync(res, await _gm.EditCharacterAsync(
                     actorId, cid, maxOut, maxAll,
                     OptLong("level"), OptLong("breakLevel"), OptLong("awakeLevel"),
@@ -332,7 +334,7 @@ public sealed class GmApiRouter
             {
                 var body = await ReadJsonBodyAsync(req, ct);
                 if (body is null) { await WriteBadRequestAsync(res, "无效的 JSON 请求体"); return true; }
-                var action = J.Str(body.Get("action", "ids"));
+                var action = body.Str("action", "ids");
                 var ids = ParseLongList(body.Get("ids"));
                 if (ids.Length == 0 && body.ContainsKey("id"))
                     ids = [body.Int("id")];
@@ -357,7 +359,7 @@ public sealed class GmApiRouter
             if (method == "POST" && subPath == "/mails/delete")
             {
                 var body = await ReadJsonBodyAsync(req, ct);
-                var mailId = body is not null ? J.UInt(body.Get("mailId", 0L)) : 0UL;
+                var mailId = ParseUlongField(body?.Get("mailId"));
                 var forceAll = body is not null && J.Truth(body.Get("forceAll"));
                 await WriteActionAsync(res, await _gm.DeleteMailAsync(actorId, mailId, forceAll, ct));
                 return true;
@@ -380,8 +382,8 @@ public sealed class GmApiRouter
             var actorId = body.Int("actorId");
             var sendAll = J.Truth(body.Get("sendAll"));
             var templateId = body.Int("templateId", 3000201);
-            var title = J.Str(body.Get("title"));
-            var content = J.Str(body.Get("body"));
+            var title = body.Str("title");
+            var content = body.Str("body");
             var expireDays = (int)body.Int("expireDays", 30);
             var items = ParseItemPairs(body.Get("items"));
             await WriteActionAsync(res, await _gm.SendMailAsync(actorId, sendAll, templateId, title, content, items, expireDays, ct));
@@ -402,8 +404,8 @@ public sealed class GmApiRouter
         {
             var body = await ReadJsonBodyAsync(req, ct);
             if (body is null) { await WriteBadRequestAsync(res, "无效的 JSON 请求体"); return true; }
-            var code = J.Str(body.Get("code"));
-            var title = J.Str(body.Get("title"));
+            var code = body.Str("code");
+            var title = body.Str("title");
             var expireUnix = body.Int("expireUnix");
             var rewards = ParseItemPairs(body.Get("rewards"));
             await WriteActionAsync(res, _gm.UpsertGiftCode(code, title, expireUnix, rewards));
@@ -412,7 +414,7 @@ public sealed class GmApiRouter
 
         if (method == "DELETE" && path.StartsWith("/api/gm/giftcodes/", StringComparison.OrdinalIgnoreCase))
         {
-            var code = Uri.UnescapeDataString(path["/api/gm/giftcodes/".Length..]);
+            var code = path["/api/gm/giftcodes/".Length..];
             await WriteActionAsync(res, _gm.DeleteGiftCode(code));
             return true;
         }
@@ -471,9 +473,23 @@ public sealed class GmApiRouter
     private static Task<OrderedMap?> ReadJsonBodyAsync(MiniHttpRequest req, CancellationToken _)
     {
         if (req.Body.Length == 0) return Task.FromResult<OrderedMap?>(new OrderedMap());
-        if (req.Body.Length > MaxBodyBytes) throw new InvalidOperationException("请求体超过 1MB 限制");
+        if (req.Body.Length > MaxBodyBytes) throw new MiniHttpException(413, "请求体超过 1MB 限制");
         var text = Encoding.UTF8.GetString(req.Body);
         return Task.FromResult(PyJson.Loads(text) as OrderedMap);
+    }
+
+    private static ulong ParseUlongField(object? raw)
+    {
+        if (raw is null) return 0UL;
+        if (raw is string s)
+            return ulong.TryParse(s.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsed) ? parsed : 0UL;
+        return J.UInt(raw);
+    }
+
+    private static long?[] ParseNullableLongList(object? raw)
+    {
+        if (raw is not List<object?> list) return [];
+        return list.Select(v => v is null ? (long?)null : J.Int(v)).ToArray();
     }
 
     private static List<(long Id, long Count)> ParseItemPairs(object? raw)

@@ -28,7 +28,7 @@ public static class DispatchData
     public const long SRC_DISPATCH_ACCELERATE = 62;
 
     public const int OP_OK = 0;
-    public const int OP_ACTOR_LEVEL_NOT_ENOUGH = 10012;
+    public const int OP_ACTOR_LEVEL_NOT_ENOUGH = 10011;
     public const int OP_DISPATCH_NOT_FINISH = 22050;
     public const int OP_DISPATCH_SCHEMA_NOT_EXIST = 22051;
     public const int OP_DISPATCH_NOT_EXIST = 22052;

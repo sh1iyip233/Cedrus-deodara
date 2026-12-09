@@ -52,7 +52,8 @@ public sealed class ReplayFrames
         var data = state.Data;
         byte[]? First(int mid) => State.FirstOrDefault(f => Mid(f) == mid)?[2..];
         void Update(string key, OrderedMap values) { foreach (var (id, value) in values) data.Map(key)[id] = value; }
-        if (!J.Truth(data.Get("seeded")))
+        var newlySeeded = !J.Truth(data.Get("seeded"));
+        if (newlySeeded)
         {
             if (First(11) is { Length: > 0 } b11) { var d = Messages.ParseMid11(b11); Update("props", d.Map("props")); Update("sprops", d.Map("sprops")); }
             if (First(12) is { Length: > 0 } b12) data["items"] = Messages.ParseMid12(b12)["items"];
@@ -65,10 +66,10 @@ public sealed class ReplayFrames
         var sprops = data.Map("sprops");
         props[PlayerState.Key(Consts.P_ACCOUNTID)] = account.ActorId;
         props[PlayerState.Key(Consts.PROP_LOGIN_TYPE)] = (long)account.LoginType;
-        if (props.Int(PlayerState.Key(Consts.PROP_CREATETIME)) <= 0 && account.CreatedAt > 0)
+        if (account.CreatedAt > 0 && (newlySeeded || props.Int(PlayerState.Key(Consts.PROP_CREATETIME)) <= 0))
             props[PlayerState.Key(Consts.PROP_CREATETIME)] = account.CreatedAt;
         sprops["0"] = account.AccountKey;
-        if (J.Str(sprops.Get("2")).Length == 0 || J.Str(sprops.Get("2")) == "nld17179171")
+        if (sprops.Str("2").Length == 0 || sprops.Str("2") == "nld17179171")
             sprops["2"] = account.Nickname;
         sprops["10"] = account.AccountKey;
         if (account.Mail.Length > 0) sprops[PlayerState.Key(Consts.PROP_MAIL)] = account.Mail;
@@ -122,7 +123,11 @@ public sealed class ReplayFrames
             if (options.Unlock != 0) foreach (var id in LevelIds.Concat(ExtraIds))
             {
                 var key = PlayerState.Key(id); var rec = data.Map("levels").Get(key) as List<object?> ?? [0L,new List<object?>(),new List<object?>(),0L,0L,0L];
-                data.Map("levels")[key] = new List<object?> { 1L, Enumerable.Repeat<object?>(options.UnlockStar != 0 ? 1L : 0L,3).ToList(), new List<object?> { 1L },rec[3],rec[4],rec[5] };
+                var existingStars = rec[1] as List<object?> ?? [];
+                var starsList = options.UnlockStar != 0
+                    ? Enumerable.Repeat<object?>(1L, 3).ToList()
+                    : (existingStars.Any(J.Truth) ? existingStars.ToList() : Enumerable.Repeat<object?>(0L, 3).ToList());
+                data.Map("levels")[key] = new List<object?> { 1L, starsList, new List<object?> { 1L }, rec[3], rec[4], rec[5] };
             }
             state.SaveUnderLock();
             log.Write($"[save] props lv={data.Map("props").Get("8",0L)} avatar={data.Map("props").Get("13",0L)} levels={data.Map("levels").Count} items={data.Map("items").Count} guide={PyFormat.Value(data.Map("logic").Get("25"))}");

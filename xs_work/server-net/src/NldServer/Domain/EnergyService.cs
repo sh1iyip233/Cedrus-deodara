@@ -104,9 +104,15 @@ public sealed class EnergyService
             return new SettleResult(0L, true, nowSec, cur, maxEnergy);
         }
 
-        if (nowSec <= anchor)
+        if (nowSec < anchor)
         {
-            // 若旧值不是有效的 anchor（例如被异常重置），保持或更新
+            // 时钟回拨时自愈 anchor，防止体力恢复永久冻结
+            logic[timerKey] = nowSec;
+            return new SettleResult(0L, true, nowSec, cur, maxEnergy);
+        }
+
+        if (nowSec == anchor)
+        {
             return new SettleResult(0L, !hasTimerKey, anchor, cur, maxEnergy);
         }
 
@@ -189,7 +195,7 @@ public sealed class EnergyService
             var logic = data.Map("logic");
             var anchor = logic.Int(PlayerState.Key(Consts.LOGIC_ENERGY_RECOVER_TIME), 0L);
 
-            if (cur < maxEnergy && anchor >= LegacySignCountThreshold && nowSec < anchor + interval)
+            if (cur < maxEnergy && anchor >= LegacySignCountThreshold && nowSec >= anchor && nowSec < anchor + interval)
                 return null;
 
             var settled = Settle(data, nowSec, interval);
@@ -204,7 +210,7 @@ public sealed class EnergyService
                     BuildTimerDeltaMessage(settled.TimerValue)
                 ];
             }
-            return null;
+            return [BuildTimerDeltaMessage(settled.TimerValue)];
         });
     }
 }

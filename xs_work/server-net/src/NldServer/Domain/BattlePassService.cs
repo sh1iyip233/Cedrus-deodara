@@ -328,7 +328,7 @@ public static class BattlePassService
     /// </summary>
     public static BattlePassResult BuyLevel(PlayerState state, long levels, long cost, bool saveEnabled, long targetSeason = CurrentSeason)
     {
-        if (levels <= 0) return new([new(10, Messages.BuildMid10(93, 1))], $"[battlepass] buy rejected levels={levels}", 1);
+        if (levels <= 0) return new([new(10, Messages.BuildMid10(93, Consts.OP_BATTLEPASS_CFG_ERROR))], $"[battlepass] buy rejected levels={levels}", Consts.OP_BATTLEPASS_CFG_ERROR);
         if (!saveEnabled) return new([new(10, Messages.BuildMid10(93))], "[battlepass] no-save ack", 0);
         return StateAccess.Run<BattlePassResult>(() =>
         {
@@ -338,17 +338,17 @@ public static class BattlePassService
             var logic = data.Map("logic");
             var current = Level(data);
             if (current >= maxLv)
-                return new([new(10, Messages.BuildMid10(93, 2))], $"[battlepass] buy rejected level={current} max={maxLv}", 2);
+                return new([new(10, Messages.BuildMid10(93, Consts.OP_BATTLEPASS_BUY_LEVEL_LIMIT))], $"[battlepass] buy rejected level={current} max={maxLv}", Consts.OP_BATTLEPASS_BUY_LEVEL_LIMIT);
 
             var wanted = Math.Min(levels, maxLv - current);
             var price = checked(wanted * DiamondPerLevel);
-            if (cost > 0 && cost > price) price = cost;
+            if (cost > 0 && wanted == levels && cost > price) price = cost;
 
             var trackTasks = TaskService.IsActive(data);
             var tracker = trackTasks ? new TaskTracker() : null;
             if (!ItemLedger.ConsumeItem(data, ActorLevelTable.ItemDiamond, price, track: trackTasks, tracker: tracker))
-                return new([new(10, Messages.BuildMid10(93, 3))], $"[battlepass] buy rejected diamond={price}", 3);
-            if (tracker is not null) TaskService.EvaluateAll(data, tracker);
+                return new([new(10, Messages.BuildMid10(93, Consts.OP_BATTLEPASS_BUY_LEVEL_COST_NOT_ENOUGH))], $"[battlepass] buy rejected diamond={price}", Consts.OP_BATTLEPASS_BUY_LEVEL_COST_NOT_ENOUGH);
+            if (tracker is not null) TaskService.EvaluateAll(data, tracker, season);
 
             var next = Math.Min(maxLv, current + wanted);
             logic[PlayerState.Key(L_LEVEL)] = next;
@@ -425,6 +425,7 @@ public static class BattlePassService
         var merged = TaskService.Merge(claim.Granted);
         var frames = new List<GachaEngine.Message>();
         if (claim.Props is not null) frames.Add(new(11, claim.Props));
+        if (claim.Characters is not null) frames.Add(new(13, claim.Characters));
         if (claim.Items is not null) frames.Add(new(12, claim.Items));
         if (claim.Vehicles is not null) frames.Add(new(13, claim.Vehicles));
         if (claim.Mails is not null) frames.Add(new(33, claim.Mails));

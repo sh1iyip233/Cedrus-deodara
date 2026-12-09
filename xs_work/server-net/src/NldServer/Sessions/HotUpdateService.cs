@@ -62,7 +62,22 @@ public sealed class HotUpdateService
         catch { return ""; }
     }
 
-    public async Task<ReloadSummary> ReloadIfChangedAsync(bool forceReloadAll = false, CancellationToken cancellationToken = default)
+    public void SyncWatchedFileHash(string fileName)
+    {
+        lock (_reloadGate)
+        {
+            foreach (var (name, path) in WatchedFiles())
+            {
+                if (string.Equals(name, fileName, StringComparison.OrdinalIgnoreCase))
+                {
+                    _hashes[name] = ComputeHash(path);
+                    return;
+                }
+            }
+        }
+    }
+
+    public async Task<ReloadSummary> ReloadIfChangedAsync(bool forceReloadAll = false, CancellationToken cancellationToken = default, bool suppressNoticePush = false)
     {
         var changed = new List<string>();
         HotUpdateConfig prevHot;
@@ -148,7 +163,8 @@ public sealed class HotUpdateService
         }
 
         // 4. 在线增量推送（版本号、公告、卡池、活动、商店）
-        var noticeChanged = !string.IsNullOrWhiteSpace(nextHot.Notice) &&
+        var noticeChanged = !suppressNoticePush &&
+                            !string.IsNullOrWhiteSpace(nextHot.Notice) &&
                             !string.Equals(nextHot.Notice, prevHot.Notice, StringComparison.Ordinal);
         var bpSeason = BattlePassService.ResolveTargetSeason(_runtime.Options);
         var nowSec = _runtime.Clock.UnixSeconds;

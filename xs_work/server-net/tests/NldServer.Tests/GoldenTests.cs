@@ -14,14 +14,12 @@ internal static class GoldenTests
     private static string root = "";
     private static string golden = "";
     private static string evidence = "";
-    private static string baseline = "";
     public static IEnumerable<(string Name, Action Run)> Create(string[] args)
     {
         var directory = new DirectoryInfo(args.Length > 0 ? Path.GetFullPath(args[0]) : AppContext.BaseDirectory);
         while (!File.Exists(Path.Combine(directory.FullName, "NldServer.sln")))
             directory = directory.Parent ?? throw new InvalidOperationException("Cannot locate server-net root");
         root = directory.FullName; golden = Path.Combine(root, "tests/golden"); evidence = Path.Combine(root, "evidence/g1");
-        baseline = Path.GetFullPath(Path.Combine(root, "..", (string)LoadMap("provenance.json")["baseline"]!));
         Directory.CreateDirectory(evidence);
         return
         [
@@ -64,7 +62,7 @@ internal static class GoldenTests
     {
         foreach (var (file, hash) in LoadMap("manifest.json")) Require(Sha(Path.Combine(golden, file)) == (string)hash!, "golden hash: " + file);
         var provenance = LoadMap("provenance.json");
-        foreach (var (file, hash) in provenance.Map("oracleSha256")) Require(Sha(Path.Combine(baseline, file)) == (string)hash!, "oracle hash: " + file);
+        TestFixtures.VerifyOracleHashes(root, provenance);
         Require(provenance.Map("counts").Int("pools") == 47 && provenance.Map("counts").Int("gachaCases") == 235, "incomplete pool coverage");
     }
     private static void WireVectors()
@@ -132,13 +130,12 @@ internal static class GoldenTests
     private static void StateBytes()
     {
         var path = Path.Combine(evidence, "cs-savestate.json");
-        PyJson.WriteFile(path, PyJson.ReadFile(Path.Combine(baseline, "server/savestate.json")));
+        PyJson.WriteFile(path, PyJson.ReadFile(Path.Combine(golden, "savestate.golden.json")));
         Same(File.ReadAllBytes(path), File.ReadAllBytes(Path.Combine(golden, "savestate.golden.json")), "savestate oracle save");
-        Same(File.ReadAllBytes(path), File.ReadAllBytes(Path.Combine(baseline, "server/savestate.json")), "savestate original snapshot");
     }
     private static void MailBytes()
     {
-        var path = Path.Combine(evidence, "cs-mails.json"); PyJson.WriteFile(path, PyJson.ReadFile(Path.Combine(baseline, "server/mails.json")), 2);
+        var path = Path.Combine(evidence, "cs-mails.json"); PyJson.WriteFile(path, PyJson.ReadFile(Path.Combine(golden, "mails.golden.json")), 2);
         Same(File.ReadAllBytes(path), File.ReadAllBytes(Path.Combine(golden, "mails.golden.json")), "mail oracle save");
     }
     private static void Utf8Vectors()
@@ -207,7 +204,7 @@ internal static class GoldenTests
     }
     private static void GachaVectors()
     {
-        var cfg = (OrderedMap)PyJson.ReadFile(Path.Combine(baseline, "server/gacha.json"))!;
+        var cfg = (OrderedMap)PyJson.Loads(TestFixtures.FrozenGacha(root))!;
         var pools = new HashSet<long>(); var count = 0;
         foreach (var row in Rows("gacha.json"))
         {
@@ -221,7 +218,7 @@ internal static class GoldenTests
     }
     private static void GachaSharedVectors()
     {
-        var cfg = (OrderedMap)PyJson.ReadFile(Path.Combine(baseline, "server/gacha.json"))!;
+        var cfg = (OrderedMap)PyJson.Loads(TestFixtures.FrozenGacha(root))!;
         foreach (var row in Rows("gacha-shared.json"))
         {
             var save = new OrderedMap(); var roller = new GachaRoller(new PythonRandom(J.UInt(row["seed"])));

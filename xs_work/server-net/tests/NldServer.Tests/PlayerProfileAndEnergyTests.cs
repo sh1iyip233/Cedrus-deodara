@@ -47,7 +47,7 @@ internal static class PlayerProfileAndEnergyTests
         Directory.CreateDirectory(dir);
         PyJson.WriteFile(Path.Combine(dir, "savestate.json"), state, 1);
         File.Copy(Path.Combine(serverDir, "gacha.json"), Path.Combine(dir, "gacha.json"), true);
-        File.Copy(Path.Combine(serverDir, "mails.json"), Path.Combine(dir, "mails.json"), true);
+        TestFixtures.WriteEmptyMailbox(dir);
         if (File.Exists(Path.Combine(serverDir, "cultivation.json")))
             File.Copy(Path.Combine(serverDir, "cultivation.json"), Path.Combine(dir, "cultivation.json"), true);
         if (File.Exists(Path.Combine(serverDir, "shop.json")))

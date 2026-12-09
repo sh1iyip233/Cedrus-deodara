@@ -107,10 +107,19 @@ public sealed class BillingService
             var goodsId = ResolveAssociatedGoodsId(currency.Id, hintShopId, lookupGoodsId);
             var shopId = hintShopId != 0 ? hintShopId : (_config.GetGoods(goodsId)?.ShopId ?? 0);
             var buyUnits = reqCount > 1 ? reqCount : 1L;
+            if (buyUnits > 1000L)
+                return Error(mid, OP_PURCHASE_MAX_COUNT_LIMIT, $"[iap] mid={mid} rejected count={buyUnits}");
 
-            var rc = ValidateIapEligibility(data, currency, shopId, goodsId, nowSec);
+            var rc = ValidateIapEligibility(data, currency, shopId, goodsId, buyUnits, nowSec);
             if (rc != 0)
                 return Error(mid, rc, $"[iap] mid={mid} rejected id={currency.Id} rc={rc}");
+
+            long addPayAmount;
+            try { addPayAmount = checked(currency.PriceRmb * buyUnits); }
+            catch (OverflowException)
+            {
+                return Error(mid, OP_PURCHASE_MAX_COUNT_LIMIT, $"[iap] mid={mid} rejected price overflow id={currency.Id} count={buyUnits}");
+            }
 
             var prevIapCount = ShopState.IapPurchaseCount(data, currency.Id);
             var isFirstPurchase = prevIapCount == 0;
@@ -122,7 +131,7 @@ public sealed class BillingService
             // 更新玩家累计充值金额（props[21]=LastPayTime, props[22]=TotalPayAmounts）
             var props = data.Map("props");
             props["21"] = nowSec;
-            props["22"] = props.Int("22") + checked(currency.PriceRmb * buyUnits);
+            props["22"] = props.Int("22") + addPayAmount;
 
             var tracker = new TaskTracker();
             var trackTasks = TaskService.IsActive(data);
@@ -140,12 +149,13 @@ public sealed class BillingService
                 MergeOutcome(combinedOutcome, single);
             }
 
-            if (!currency.IsFirstDouble || !isFirstPurchase)
+            var extraUnits = currency.IsFirstDouble && isFirstPurchase ? buyUnits - 1 : buyUnits;
+            if (extraUnits > 0)
             {
                 foreach (var (extraId, extraCount) in currency.ExtraItems)
                 {
                     if (extraCount <= 0) continue;
-                    var extra = ShopService.GrantItemOrPack(data, _config, _cultivation, extraId, checked(extraCount * buyUnits), nowSec, trackTasks ? tracker : null, _battlePassSeason);
+                    var extra = ShopService.GrantItemOrPack(data, _config, _cultivation, extraId, checked(extraCount * extraUnits), nowSec, trackTasks ? tracker : null, _battlePassSeason);
                     MergeOutcome(combinedOutcome, extra);
                 }
             }
@@ -314,12 +324,13 @@ public sealed class BillingService
         ShopConfig.CurrencyShopDef currency,
         long shopId,
         long goodsId,
+        long buyUnits,
         long nowSec)
     {
         var logic = data.Map("logic");
 
         // 1. CurrencyShop 自身 MaxCount 限购
-        if (currency.MaxCount > 0 && ShopState.IapPurchaseCount(data, currency.Id) >= currency.MaxCount)
+        if (currency.MaxCount > 0 && buyUnits > currency.MaxCount - ShopState.IapPurchaseCount(data, currency.Id))
             return OP_PURCHASE_MAX_COUNT_LIMIT;
 
         // 2. 关联的商店商品限购与前置解锁（如首充链 9030001 -> 9030002 -> 9030003）
@@ -328,7 +339,7 @@ public sealed class BillingService
         {
             if (!ShopService.IsGoodsUnlocked(data, goods.Unlocks, nowSec))
                 return ShopService.OP_SHOP_CHECK_NOT_UNLOCK;
-            if (goods.MaxPurchaseCount > 0 && ShopState.PurchasedCount(data, goods.Id) >= goods.MaxPurchaseCount)
+            if (goods.MaxPurchaseCount > 0 && buyUnits > goods.MaxPurchaseCount - ShopState.PurchasedCount(data, goods.Id))
                 return OP_PURCHASE_MAX_COUNT_LIMIT;
         }
 
@@ -337,7 +348,7 @@ public sealed class BillingService
         {
             var curValidity = logic.Int("22");
             var remainSec = curValidity > nowSec ? curValidity - nowSec : 0L;
-            if (remainSec + 30L * 86400L > _config.Global.MonthlyMaxDays * 86400L)
+            if (remainSec + 30L * 86400L * buyUnits > _config.Global.MonthlyMaxDays * 86400L)
                 return OP_MONTHLY_PASS_PURCHASE_MAX_TIME_ERROR;
         }
 
@@ -346,6 +357,7 @@ public sealed class BillingService
         //     8100103(升级豪华 1220004) 仅当 logic[16] == 1 可购。
         if (currency.ProductType == 3)
         {
+            if (buyUnits > 1) return OP_PURCHASE_MAX_COUNT_LIMIT;
             var advState = logic.Int(PlayerState.Key(BattlePassService.L_PREMIUM));
             var isUpgrade = currency.Id == 8100103 || currency.Items.Any(i => i.Id == BattlePassService.ITEM_PASS_UPGRADE);
             if (isUpgrade)
@@ -369,18 +381,23 @@ public sealed class BillingService
             {
                 var itemDef = _config.GetItem(iid);
                 var days = itemDef?.Param2 > 0 ? itemDef.Param2 : 1L;
-                addDays += days * cnt;
+                addDays += days * cnt * buyUnits;
             }
             if (remainSec + addDays * 86400L > _config.Global.PremiumMaxDays * 86400L)
                 return OP_PREMIUM_PURCHASE_MAX_TIME_ERROR;
         }
 
-        // 5. 时装直购：已拥有同名皮肤道具时不可重复购买
+        // 5. 时装直购：已拥有同名皮肤道具或已兑换实际皮肤时不可重复购买
         if (currency.ProductType == 10)
         {
+            if (buyUnits > 1) return OP_PURCHASE_MAX_COUNT_LIMIT;
             foreach (var (iid, _) in currency.Items)
+            {
                 if (PlayerState.ItemCount(data, iid) >= 1)
                     return OP_PURCHASE_MAX_COUNT_LIMIT;
+                if (_cultivation.GetSkinItemByCostItem(iid) is { } skinItemId && PlayerState.ItemCount(data, skinItemId) >= 1)
+                    return OP_PURCHASE_MAX_COUNT_LIMIT;
+            }
         }
 
         return OP_OK;

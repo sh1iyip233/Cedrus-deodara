@@ -133,7 +133,7 @@ public static class TaskEvaluator
 
     public static long Level(List<object?> rec) => Field(rec, 1);
     public static long Break(List<object?> rec) => Field(rec, 2);
-    public static long Star(List<object?> rec) => Field(rec, 5);
+    public static long Star(List<object?> rec) => Field(rec, 3);
     public static long Likability(List<object?> rec) => Field(rec, 5);
 
     private static long SkillSum(List<object?> rec) =>

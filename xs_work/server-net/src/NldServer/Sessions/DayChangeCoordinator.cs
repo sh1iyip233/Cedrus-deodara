@@ -49,12 +49,15 @@ public sealed class DayChangeCoordinator(ServerRuntime runtime)
             // 若 logic[0] 从未初始化，先静默对齐到当前窗口（不向首次心跳误发 G_Clt_DayChange），
             // 除非任务/商店/关卡等其他已激活子系统记录的日期确实落后于当前游戏日。
             var todayKey = GameClock.DayKey(utcNow);
+            var thisWeekKey = GameClock.WeekKey(utcNow);
+            var thisMonthKey = GameClock.MonthKey(utcNow);
             var friendRoot = FriendState.Root(data, false);
             var pvpRoot = PvpState.Root(data, false);
             var subDayBehind =
-                (TaskService.IsActive(data) && TaskState.Day(data) > 0 && TaskState.Day(data) != todayKey) ||
-                (ShopState.IsActive(data) && ShopState.Day(data) > 0 && ShopState.Day(data) != todayKey) ||
+                (TaskService.IsActive(data) && ((TaskState.Day(data) > 0 && TaskState.Day(data) != todayKey) || (TaskState.Week(data) > 0 && TaskState.Week(data) != thisWeekKey))) ||
+                (ShopState.IsActive(data) && ((ShopState.Day(data) > 0 && ShopState.Day(data) != todayKey) || (ShopState.Week(data) > 0 && ShopState.Week(data) != thisWeekKey) || (ShopState.Month(data) > 0 && ShopState.Month(data) != thisMonthKey))) ||
                 (data.ContainsKey(StageState.KeyCountDay) && data.Int(StageState.KeyCountDay) != todayKey) ||
+                (data.ContainsKey(StageState.KeyCountWeek) && data.Int(StageState.KeyCountWeek) != thisWeekKey) ||
                 (friendRoot is not null && friendRoot.Int(FriendState.KeyGiftDay) > 0 && friendRoot.Int(FriendState.KeyGiftDay) != todayKey) ||
                 (pvpRoot is not null && pvpRoot.Int(PvpState.KeyDay) > 0 && pvpRoot.Int(PvpState.KeyDay) != todayKey);
 
@@ -89,9 +92,13 @@ public sealed class DayChangeCoordinator(ServerRuntime runtime)
 
             var frames = new List<GachaEngine.Message>();
 
-            // 1. mid=16：任务/战令跨日或跨周重置后的最新全量任务状态
+            // 1. mid=16 & mid=12：任务/战令跨日或跨周重置后的最新全量任务状态与清零后的活跃度道具
             if ((taskChanged || bpSync) && TaskService.IsActive(data))
+            {
                 frames.Add(new(16, TaskService.BuildFullMid16(data)));
+                if (taskChanged)
+                    frames.Add(new(12, Messages.BuildMid12ForState(data)));
+            }
 
             // 2. mid=18：关卡/章节每日或每周次数清零后同步全量关卡状态
             if (stageChanged && o.Save != 0)
@@ -122,9 +129,13 @@ public sealed class DayChangeCoordinator(ServerRuntime runtime)
                 frames.Add(new(147, ctx.Activities.BuildLoginMid147(data, replay147, nowSec, bpSeason, runtime.Log)));
             }
 
-            // 5. mid=200：好友每日赠礼记录清零后同步好友列表
+            // 5. mid=200：好友每日赠礼记录/过期申请清理后同步好友与申请列表
             if (friendChanged && o.Save != 0)
+            {
                 frames.Add(new(200, runtime.Friends.BuildFriendListBodyUnderLock(data, Consts.FRIEND_LIST_FRIEND, preloadedFriendReal)));
+                frames.Add(new(200, runtime.Friends.BuildFriendListBodyUnderLock(data, Consts.FRIEND_LIST_APPLY, preloadedFriendReal)));
+                frames.Add(new(200, runtime.Friends.BuildFriendListBodyUnderLock(data, Consts.FRIEND_LIST_INBOX, preloadedFriendReal)));
+            }
 
             // 5b. mid=51：PVP 每日挑战次数清零后同步竞技场状态
             if (pvpChanged && o.Save != 0)
@@ -154,8 +165,12 @@ public sealed class DayChangeCoordinator(ServerRuntime runtime)
                 13L, // ExchangeItemCount
                 BattlePassService.L_WEEK_EXP,
                 BattlePassService.L_SEASON,
+                BattlePassService.L_PREMIUM,
                 BattlePassService.L_LEVEL,
+                BattlePassService.L_BASIC_CLAIMED,
+                BattlePassService.L_ADVANCED_CLAIMED,
                 BattlePassService.L_LEVEL_EXP,
+                BattlePassService.L_SEASON_VIEWED,
                 21L, 22L, 23L, 27L, 28L, 30L
             })
             {

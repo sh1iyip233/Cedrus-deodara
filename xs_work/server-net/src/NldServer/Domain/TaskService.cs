@@ -127,7 +127,7 @@ public static class TaskService
     private static List<(long Id, long Count)> CollectUnclaimed(OrderedMap data, int functionType, long pointItem, int activityType)
     {
         var result = new List<(long, long)>();
-        var totalPoints = 0L;
+        var totalPoints = PlayerState.ItemCount(data, pointItem);
         foreach (var task in TaskCfg.OfFunction(functionType))
         {
             var status = TaskState.Status(data, task.Id);

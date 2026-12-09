@@ -44,6 +44,11 @@ public sealed class FramePatcher(ServerRuntime runtime)
     public byte[][] Patch(PlayerContext ctx,byte[][] frames,long node,string? loginKey=null,uint serverId=0,bool isEnhanced=false)
     {
         var preloadedFriendReal=runtime.Friends.PreloadReferencedRealStatesForContext(ctx.State);
+        // 在获取 StateAccess.Gate 之前预取军团登录同步帧，彻底避免 StateAccess.Gate <-> LegionService._gate AB-BA 死锁。
+        var legionEnabled=runtime.Options.Save!=0&&runtime.Legions.HasStateForActor(ctx.ActorId);
+        byte[]? prebuiltLegion88=legionEnabled?runtime.Legions.BuildLoginActorLegion(ctx.ActorId):null;
+        byte[]? prebuiltLegion82=legionEnabled?runtime.Legions.BuildLoginLegionBase(ctx.ActorId):null;
+        byte[]? prebuiltLegion127=legionEnabled?runtime.Legions.BuildLoginMercenaryActor(ctx.ActorId):null;
         return StateAccess.Run(() =>
         {
         var result=new List<byte[]>(); var hit=false; var o=runtime.Options; var data=ctx.State.Data; var log=runtime.Log;
@@ -83,7 +88,7 @@ public sealed class FramePatcher(ServerRuntime runtime)
             var p=data.Map("props");
             var sp=data.Map("sprops");
             var defaultNick=$"nld{ctx.ActorId}";
-            var curNick=J.Str(sp.Get(PlayerState.Key(Consts.PROP_NICKNAME)));
+            var curNick=sp.Str(PlayerState.Key(Consts.PROP_NICKNAME));
             var setNickKey=PlayerState.Key(Consts.PROP_SET_NICK_TIME);
             if((curNick.Length==0||curNick==defaultNick)&&p.Int(setNickKey)>0)
             {
@@ -94,15 +99,15 @@ public sealed class FramePatcher(ServerRuntime runtime)
         if(taskReset||shopActivate||shopReset||bpSync||actSync||dispatchExpired||stageReset||friendReset||pvpReset||signSync||energySettled||fixSync||skillSync||nickTimeHealed) ctx.State.SaveUnderLock();
         var seen185=false; var seen187=false; var seen192=false;
         var seen31=false; var seen33=false; var seen36=false; var seen44=false; var seen152=false;
-        var seen88=false; var seen171=false;
+        var seen88=false; var seen82=false; var seen127=false; var seen171=false;
         var seen200Friend=false; var seen200Apply=false; var seen200Inbox=false; var seen200Blacklist=false; var seen217=false;
+        var framesHas187=frames.Any(f=>ReplayFrames.Mid(f)==187);
         var storageEnabled=o.Save!=0&&PlayerProfileState.HasStorage(data);
         var musicBoxEnabled=o.Save!=0&&MiscService.HasMusicBox(data);
-        var legionEnabled=o.Save!=0&&runtime.Legions.HasStateForActor(ctx.ActorId);
         var legionPveEnabled=o.Save!=0&&LegionPveService.IsActive(data);
         var dynamicMailLogin=o.Save!=0&&o.MailMode!=0&&(o.TutorialReward!=0||TaskService.IsActive(data)||isEnhanced);
         var loginMail=dynamicMailLogin?ctx.Mail.BuildLoginMailFramesUnderLock():default;
-        void AppendMissingLoginFrames()
+        void AppendMissingLoginFrames(bool isFinalPass=false)
         {
             if(dynamicMailLogin&&!seen31)
             {
@@ -117,7 +122,7 @@ public sealed class FramePatcher(ServerRuntime runtime)
                 seen185=true;
                 log.Write($"  [profile] inserted mid=185 len={body185.Length}");
             }
-            if(energyEnabled&&!seen187)
+            if(energyEnabled&&!seen187&&(!framesHas187||isFinalPass))
             {
                 var body187=PlayerProfileService.BuildLoginUnlockHeadListFrame(runtime.Clock.UnixSeconds);
                 result.Add(Frame(187,body187));
@@ -145,16 +150,28 @@ public sealed class FramePatcher(ServerRuntime runtime)
                 seen152=true;
                 log.Write($"  [musicbox] inserted mid=152 count={MiscService.GetMusicBoxIds(data).Count} len={body152.Length}");
             }
-            if(legionEnabled&&!seen88)
+            if(legionEnabled)
             {
-                var body88=runtime.Legions.BuildLoginActorLegion(ctx.ActorId);
-                result.Add(Frame(88,body88));
-                seen88=true;
-                if(runtime.Legions.BuildLoginLegionBase(ctx.ActorId) is { } body82)
-                    result.Add(Frame(82,body82));
-                if(runtime.Legions.BuildLoginMercenaryActor(ctx.ActorId) is { } body127)
-                    result.Add(Frame(127,body127));
-                log.Write($"  [legion] inserted login legion sync actor={ctx.ActorId}");
+                var insertedLegion=false;
+                if(!seen88&&prebuiltLegion88 is not null)
+                {
+                    result.Add(Frame(88,prebuiltLegion88));
+                    seen88=true;
+                    insertedLegion=true;
+                }
+                if(!seen82&&prebuiltLegion82 is not null)
+                {
+                    result.Add(Frame(82,prebuiltLegion82));
+                    seen82=true;
+                    insertedLegion=true;
+                }
+                if(!seen127&&prebuiltLegion127 is not null)
+                {
+                    result.Add(Frame(127,prebuiltLegion127));
+                    seen127=true;
+                    insertedLegion=true;
+                }
+                if(insertedLegion) log.Write($"  [legion] inserted login legion sync actor={ctx.ActorId}");
             }
             if(legionPveEnabled&&!seen171)
             {
@@ -247,16 +264,6 @@ public sealed class FramePatcher(ServerRuntime runtime)
             {
                 next=ctx.Activities.BuildLoginMid147(data,body,runtime.Clock.UnixSeconds,bpSeason,log);
             }
-            else if(mid==31&&dynamicMailLogin)
-            {
-                seen31=true;
-                next=loginMail.Mid31;
-            }
-            else if(mid==33&&dynamicMailLogin)
-            {
-                seen33=true;
-                next=loginMail.Mid33;
-            }
             else if(mid==36&&isEnhanced&&loginKey is { Length: >0 })
             {
                 seen36=true;
@@ -341,11 +348,23 @@ public sealed class FramePatcher(ServerRuntime runtime)
                 next=MiscService.BuildLoginMid152(data);
                 log.Write($"  [musicbox] mid=152 count={MiscService.GetMusicBoxIds(data).Count} len={next.Length}");
             }
-            else if(mid==88&&legionEnabled)
+            else if(mid==88&&legionEnabled&&prebuiltLegion88 is not null)
             {
                 seen88=true;
-                next=runtime.Legions.BuildLoginActorLegion(ctx.ActorId);
+                next=prebuiltLegion88;
                 log.Write($"  [legion] mid=88 len={next.Length}");
+            }
+            else if(mid==82&&legionEnabled&&prebuiltLegion82 is not null)
+            {
+                seen82=true;
+                next=prebuiltLegion82;
+                log.Write($"  [legion] mid=82 len={next.Length}");
+            }
+            else if(mid==127&&legionEnabled&&prebuiltLegion127 is not null)
+            {
+                seen127=true;
+                next=prebuiltLegion127;
+                log.Write($"  [legion] mid=127 len={next.Length}");
             }
             else if(mid==171&&legionPveEnabled)
             {
@@ -371,7 +390,7 @@ public sealed class FramePatcher(ServerRuntime runtime)
             else next=body;
             result.Add(Frame(mid,next));
         }
-        AppendMissingLoginFrames();
+        AppendMissingLoginFrames(isFinalPass:true);
         if(isEnhanced&&loginKey is { Length: >0 }&&!seen36)
         {
             result.Add(Frame(36,Messages.BuildMid36LoginKey(loginKey,serverId)));

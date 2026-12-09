@@ -47,7 +47,7 @@ internal static class DailySignTests
         Directory.CreateDirectory(dir);
         PyJson.WriteFile(Path.Combine(dir, "savestate.json"), state, 1);
         File.Copy(Path.Combine(serverDir, "gacha.json"), Path.Combine(dir, "gacha.json"), true);
-        File.Copy(Path.Combine(serverDir, "mails.json"), Path.Combine(dir, "mails.json"), true);
+        TestFixtures.WriteEmptyMailbox(dir);
         File.WriteAllText(Path.Combine(dir, "raffle_variant.txt"), "il=all,dupil=0");
         return dir;
     }
@@ -286,8 +286,8 @@ internal static class DailySignTests
             var res = DailySignService.Sign(runtime.State, clock.UtcNow, saveEnabled: true, strictUnlock: true, mail: runtime.Mail);
             Require(!res.AlreadySigned && res.OpResult == Consts.OP_OK && res.DeliveredByMail,
                 "overflow sign reward must fall back to MailID 3000003");
-            Require(res.Frames.Select(f => f.Mid).SequenceEqual([15, 10]),
-                $"overflow sign should emit [15, 10] without mid=23/12, got [{string.Join(", ", res.Frames.Select(f => f.Mid))}]");
+            Require(res.Frames.Select(f => f.Mid).SequenceEqual([31, 33, 15, 10]),
+                $"overflow sign should emit [31, 33, 15, 10] without mid=23/12, got [{string.Join(", ", res.Frames.Select(f => f.Mid))}]");
             Require(res.NewSignCount == 1, "overflow sign must still advance logic[7]");
 
             var snap = runtime.State.Snapshot();

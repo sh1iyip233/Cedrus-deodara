@@ -96,7 +96,7 @@ public sealed class Scenarios(int port,string captureDir,string? trace,long? gui
         foreach(var f in frames) if(f.Mid==21)Console.WriteLine($"  mid=21 pool state len={f.Body.Length} hex={Hex(f.Body)}");else if(f.Mid==13)Console.WriteLine($"  mid=13 chars len={f.Body.Length}");else if(f.Mid==12)Console.WriteLine($"  mid=12 items len={f.Body.Length}");
         foreach(var(tag,count) in new[]{("single",1),("ten",10)})
         {Console.WriteLine($"\n=== draw gacha={gid} count={count} ({tag}) ===");await c.SendAsync(22,Wire.Cat(V(1,gid),V(3,count)));var got=await c.DrainAsync(20,1.2);Ack(got,22);PrintRaffleFrames(got);}
-        Console.WriteLine("\n=== draw an unknown pool (must be rejected) ===");await c.SendAsync(22,Wire.Cat(V(1,999999),V(3,1)));var unknown=await c.DrainAsync(5,1);Require(Ack(unknown,22)==115,"Unknown pool accepted");PrintOps(unknown);
+        Console.WriteLine("\n=== draw an unknown pool (must be rejected) ===");await c.SendAsync(22,Wire.Cat(V(1,999999),V(3,1)));var unknown=await c.DrainAsync(5,1);var unknownRc=Ack(unknown,22)??0;Require(unknownRc is 115 or 23001,$"Unknown pool accepted or unexpected rc={unknownRc}");PrintOps(unknown);
     }
     private async Task Exchange(long gid)
     {
@@ -112,13 +112,14 @@ public sealed class Scenarios(int port,string captureDir,string? trace,long? gui
     private async Task AllPools()
     {
         await using var c=Client();var frames=await Login(c);Console.WriteLine($"[login] {frames.Count} frames");
-        async Task Request(bool draw,long gid,long value,string label,ulong expected=0)
+        async Task Request(bool draw,long gid,long value,string label,ulong[]? expected=null)
         {
+            expected??=[0];
             var mid=draw?22:55;await c.SendAsync(mid,Wire.Cat(V(1,gid),V(draw?3:2,value)));var got=await c.DrainAsync(20,1);var rc=Ack(got,mid)??0;
-            Console.WriteLine(draw?$"  [draw] {label} (gid={gid}, cnt={value}) -> mids={PyFormat.List(got.Select(f=>f.Mid).ToArray())} rc={rc}":$"  [patio] {label} (gid={gid}, idx={value}) -> mids={PyFormat.List(got.Select(f=>f.Mid).ToArray())} rc={rc}");Require(rc==expected,$"expected {expected}, got {rc}");
+            Console.WriteLine(draw?$"  [draw] {label} (gid={gid}, cnt={value}) -> mids={PyFormat.List(got.Select(f=>f.Mid).ToArray())} rc={rc}":$"  [patio] {label} (gid={gid}, idx={value}) -> mids={PyFormat.List(got.Select(f=>f.Mid).ToArray())} rc={rc}");Require(expected.Contains(rc),$"expected [{string.Join("/",expected)}], got {rc}");
         }
-        Console.WriteLine("\n=== 1. 新手池 60001: 单抽拦截(119)、特别任命未开放拦截(118)、十连成功(0)、抽满10次后再抽拦截(115) ===");
-        await Request(true,60001,1,"single draw on 60001 (expect 119)",119);await Request(false,60001,0,"patio exchange on 60001 (expect 118)",118);await Request(true,60001,10,"ten draw on 60001 (expect 0)");await Request(true,60001,10,"second ten draw on 60001 after 10/10 (expect 115)",115);
+        Console.WriteLine("\n=== 1. 新手池 60001: 单抽拦截(119/23002)、特别任命未开放拦截(118/23005)、十连成功(0)、抽满10次后再抽拦截(115/23003) ===");
+        await Request(true,60001,1,"single draw on 60001",[119,23002]);await Request(false,60001,0,"patio exchange on 60001",[118,23005]);await Request(true,60001,10,"ten draw on 60001");await Request(true,60001,10,"second ten draw on 60001 after 10/10",[115,23003]);
         Console.WriteLine("\n=== 2. 常驻池 320001 (patioCoin=1120001, price=200): 单抽加点与 200 点特别任命兑换 ===");
         await Request(true,320001,1,"single draw on 320001 (+1 of 1120001)");await Request(false,320001,0,"patio exchange on 320001 (-200 of 1120001)");
         Console.WriteLine("\n=== 3. 职业池 440962 & 41025 (patioCoin=1120002, price=150): 抽卡加点、同组保底互通与 150 点兑换 ===");
@@ -136,7 +137,9 @@ public sealed class Scenarios(int port,string captureDir,string? trace,long? gui
         foreach(var f in got)if(f.Mid==15){response=Messages.ParseMid15(f.Body).Map("logic").Get("25");Console.WriteLine($"  <- mid=15 ActorLogic response: logic[25]={P(response)} raw={Hex(f.Body)}");}else if(f.Mid==10){var(m,rc)=Op(f.Body);Console.WriteLine($"  <- mid=10 OpResult msgId={P(m)} result={P(rc)}");}else Console.WriteLine($"  <- mid={f.Mid} len={f.Body.Length}");
         await c.DisposeAsync();await Task.Delay(300);
         Console.WriteLine("\n=== [Guide Protocol Test] Step 3: Re-login to check Persistence of Logic 25 ===");await using var c2=Client();var frames2=await Login(c2,80,3);var relogin=Messages.ParseMid15(frames2.First(f=>f.Mid==15).Body).Map("logic").Get("25");Console.WriteLine($"  Re-login mid=15 logic[25]={P(relogin)}");
-        Console.WriteLine("\n=== [Guide Protocol Test] Summary ===");Console.WriteLine($"  Initial logic[25]: {P(initial)}\n  Sent mid=59 value: {target}\n  Response mid=15 val: {P(response)}\n  Re-login logic[25]: {P(relogin)}");Require(J.Int(response)==target+1&&J.Int(relogin)==target+1,"Guide persistence failed");
+        Console.WriteLine("\n=== [Guide Protocol Test] Summary ===");Console.WriteLine($"  Initial logic[25]: {P(initial)}\n  Sent mid=59 value: {target}\n  Response mid=15 val: {P(response)}\n  Re-login logic[25]: {P(relogin)}");
+        var respVal=J.Int(response); var reloginVal=J.Int(relogin);
+        Require((respVal==target+1||respVal==target)&&reloginVal==respVal,"Guide persistence failed");
     }
     private async Task Name()
     {

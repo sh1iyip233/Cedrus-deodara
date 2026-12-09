@@ -45,7 +45,7 @@ New-Item -ItemType Directory -Force -Path `
     (Join-Path $PkgRoot 'logs') | Out-Null
 
 Write-Host '[2/5] 发布 win-x64 独立单文件 NldServer.exe（免装 .NET）...' -ForegroundColor Cyan
-$tmpNuget = Join-Path $env:TEMP 'nld_release_nuget.config'
+$tmpNuget = Join-Path $env:TEMP "nld_release_nuget_$([Guid]::NewGuid().ToString('N')).config"
 @'
 <?xml version="1.0" encoding="utf-8"?>
 <configuration>
@@ -56,21 +56,41 @@ $tmpNuget = Join-Path $env:TEMP 'nld_release_nuget.config'
 </configuration>
 '@ | Set-Content -Path $tmpNuget -Encoding UTF8
 
-& dotnet publish $Csproj `
-    -c Release `
-    -r win-x64 `
-    --self-contained true `
-    -o (Join-Path $PkgRoot 'bin') `
-    --configfile $tmpNuget `
-    "-p:RestoreConfigFile=$tmpNuget" `
-    '-p:RestoreSources=https://api.nuget.org/v3/index.json' `
-    '-p:PublishSingleFile=true' `
-    '-p:IncludeNativeLibrariesForSelfExtract=true' `
-    '-p:EnableCompressionInSingleFile=true' `
-    '-p:DebugType=none' `
-    '-p:DebugSymbols=false' `
-    '-p:NuGetAudit=false'
-if ($LASTEXITCODE -ne 0) { throw "dotnet publish failed: exit $LASTEXITCODE" }
+try {
+    & dotnet publish $Csproj `
+        -c Release `
+        -r win-x64 `
+        --self-contained true `
+        -o (Join-Path $PkgRoot 'bin') `
+        --configfile $tmpNuget `
+        "-p:RestoreConfigFile=$tmpNuget" `
+        '-p:RestoreSources=https://api.nuget.org/v3/index.json' `
+        '-p:PublishSingleFile=true' `
+        '-p:IncludeNativeLibrariesForSelfExtract=true' `
+        '-p:EnableCompressionInSingleFile=true' `
+        '-p:DebugType=none' `
+        '-p:DebugSymbols=false' `
+        '-p:NuGetAudit=false'
+    if ($LASTEXITCODE -ne 0) {
+        Write-Warning "在线 NuGet 还原失败，尝试使用本地缓存离线发布..."
+        & dotnet publish $Csproj `
+            -c Release `
+            -r win-x64 `
+            --self-contained true `
+            --no-restore `
+            -o (Join-Path $PkgRoot 'bin') `
+            '-p:PublishSingleFile=true' `
+            '-p:IncludeNativeLibrariesForSelfExtract=true' `
+            '-p:EnableCompressionInSingleFile=true' `
+            '-p:DebugType=none' `
+            '-p:DebugSymbols=false' `
+            '-p:NuGetAudit=false'
+    }
+    if ($LASTEXITCODE -ne 0) { throw "dotnet publish failed: exit $LASTEXITCODE" }
+}
+finally {
+    if (Test-Path $tmpNuget) { Remove-Item -Force $tmpNuget -ErrorAction SilentlyContinue }
+}
 
 Write-Host '[3/5] 拷贝静态协议资源、纯净配置表与直连 APK...' -ForegroundColor Cyan
 Copy-Item (Join-Path $SrcCapture 'frames_login.txt') (Join-Path $PkgRoot 'assets\') -Force

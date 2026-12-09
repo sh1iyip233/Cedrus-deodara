@@ -58,7 +58,7 @@ internal static class LoginReconnectHotUpdateTests
         if (mails is not null)
             PyJson.WriteFile(Path.Combine(dir, "mails.json"), new OrderedMap { ["mails"] = mails }, 2);
         else
-            File.Copy(Path.Combine(serverDir, "mails.json"), Path.Combine(dir, "mails.json"), true);
+            TestFixtures.WriteEmptyMailbox(dir);
         File.WriteAllText(Path.Combine(dir, "raffle_variant.txt"), "il=all,dupil=0");
         return dir;
     }
@@ -457,11 +457,11 @@ internal static class LoginReconnectHotUpdateTests
                 betaId = ParseMid11Summary(frames.First(f => f.Mid == 11).Body).ActorId;
                 Require(betaId != alphaId && betaId > alphaId, $"beta actorId={betaId} must differ from alpha={alphaId}");
 
-                // 尝试抢绑 alpha@example.com -> LR_MAIL_ACCOUNT_EXIST(20)
+                // 尝试抢绑 alpha@example.com -> OP_ACCOUNT_BIND_MAIL_EXIST(530000)
                 cB.SendRawFrameAsync(157, BuildBindMailBody("alpha@example.com", "1", "", "")).GetAwaiter().GetResult();
                 var bindConflict = cB.ReadOpResultAsync(157).GetAwaiter().GetResult();
-                Require(Messages.Number(Messages.ParsePairs(bindConflict.Last(f => f.Mid == 10).Body), 2) == Consts.LR_MAIL_ACCOUNT_EXIST,
-                    "binding already owned mail must return 20");
+                Require(Messages.Number(Messages.ParsePairs(bindConflict.Last(f => f.Mid == 10).Body), 2) == Consts.OP_ACCOUNT_BIND_MAIL_EXIST,
+                    "binding already owned mail must return OP_ACCOUNT_BIND_MAIL_EXIST (530000)");
             }
 
             Require(File.Exists(Path.Combine(dir, "accounts", alphaId.ToString(), "savestate.json")), "alpha savestate missing");

@@ -86,7 +86,7 @@ public static partial class Messages
     public static DisassembleItemRequest ParseDisassembleItem(byte[] body)
     {
         var f = ParsePairs(body);
-        return new((long)Number(f, 1), (long)Number(f, 2), (long)Number(f, 3), (long)Number(f, 4), (long)Number(f, 5));
+        return new((long)Number(f, 1), (long)Number(f, 2), (long)Number(f, 5), (long)Number(f, 6), (long)Number(f, 7));
     }
     public static UpgradeCharacterRequest ParseUpgradeCharacter(byte[] body)
     {

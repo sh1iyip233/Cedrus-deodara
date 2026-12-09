@@ -7,13 +7,13 @@ namespace NldServer.Tests;
 
 internal static class SessionTests
 {
-    private static string root="",golden="",baseline="",evidence="",capture="";
+    private static string root="",golden="",evidence="",capture="";
     public static IEnumerable<(string Name,Action Run)> Create(string[] args)
     {
         var dir=new DirectoryInfo(args.Length>0?Path.GetFullPath(args[0]):AppContext.BaseDirectory);
         while(!File.Exists(Path.Combine(dir.FullName,"NldServer.sln")))dir=dir.Parent??throw new InvalidOperationException("Missing root");
         root=dir.FullName;golden=Path.Combine(root,"tests/golden/g3");evidence=Path.Combine(root,"evidence/g3");Directory.CreateDirectory(evidence);
-        baseline=Path.GetFullPath(Path.Combine(root,"..",(string)Map("provenance.json")["baseline"]!));capture=Path.Combine(baseline,"context/xs_work/capture");
+        capture=Path.Combine(root,"../capture");
         return [("G3 session oracle manifest / 18-mid coverage",Manifest),("G3 five replay parsers",Parsers),
             ("G3 startup seed/migrate/flags byte vectors",Startup),("G3 frame patcher state/stateless/insertion vectors",Patch),
             ("G3 sessions / shared settlement / frozen guard byte vectors",Sessions)];
@@ -31,8 +31,8 @@ internal static class SessionTests
     private static string Area(string name,OrderedMap data,OrderedMap? mails=null)
     {
         var dir=Path.Combine(evidence,"vectors",name);Directory.CreateDirectory(dir);PyJson.WriteFile(Path.Combine(dir,"savestate.json"),data);
-        File.Copy(Path.Combine(baseline,"server/gacha.json"),Path.Combine(dir,"gacha.json"),true);
-        if(mails is not null)PyJson.WriteFile(Path.Combine(dir,"mails.json"),mails,2);else File.Copy(Path.Combine(baseline,"server/mails.json"),Path.Combine(dir,"mails.json"),true);
+        File.WriteAllText(Path.Combine(dir,"gacha.json"),TestFixtures.FrozenGacha(root));
+        if(mails is not null)PyJson.WriteFile(Path.Combine(dir,"mails.json"),mails,2);else File.Copy(Path.Combine(root,"tests/golden/mails.golden.json"),Path.Combine(dir,"mails.json"),true);
         File.WriteAllText(Path.Combine(dir,"battle_mids.txt"),"120-122");File.WriteAllText(Path.Combine(dir,"raffle_variant.txt"),"il=all,dupil=0");return dir;
     }
     // G3 是**oracle 字节等价**套件：oracle 结算只加 P+100、不发明奖奖励帧，编队也只回放原样。
@@ -43,7 +43,7 @@ internal static class SessionTests
     private static void Manifest()
     {
         foreach(var(file,hash)in Map("manifest.json"))if(Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(Path.Combine(golden,file)))).ToLowerInvariant()!=(string)hash!)throw new InvalidOperationException("fixture hash "+file);
-        foreach(var(file,hash)in Map("provenance.json").Map("oracleSha256"))if(Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(Path.Combine(baseline,file)))).ToLowerInvariant()!=(string)hash!)throw new InvalidOperationException("oracle hash "+file);
+        TestFixtures.VerifyOracleHashes(root, Map("provenance.json"));
         var covered=Map("provenance.json").List("midCoverage").Select(J.Int).ToHashSet();
         if(SessionHandler.ImplementedMids.Count!=18||!SessionHandler.ImplementedMids.All(id=>covered.Contains(id)))throw new InvalidOperationException("Missing implemented mid coverage");
     }

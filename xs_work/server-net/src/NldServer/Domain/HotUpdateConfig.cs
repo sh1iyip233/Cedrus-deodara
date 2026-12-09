@@ -94,11 +94,11 @@ public sealed class HotUpdateConfig
                 m.Int("defaultUpdateTicks", fallback.DefaultUpdateTicks),
                 m.Int("dllUpdateTicks", fallback.DllUpdateTicks),
                 m.Int("configUpdateTicks", fallback.ConfigUpdateTicks),
-                J.Str(m.Get("version", fallback.Version)),
-                J.Str(m.Get("workSpace", fallback.WorkSpace)),
-                J.Str(m.Get("buildCode", fallback.BuildCode)),
+                m.Str("version", fallback.Version),
+                m.Str("workSpace", fallback.WorkSpace),
+                m.Str("buildCode", fallback.BuildCode),
                 !m.ContainsKey("isDebugBuild") || J.Truth(m.Get("isDebugBuild")),
-                J.Str(m.Get("defineList", fallback.DefineList)));
+                m.Str("defineList", fallback.DefineList));
         }
         catch { return fallback; }
     }
@@ -141,23 +141,23 @@ public sealed class HotUpdateConfig
         if (root is null) return def;
 
         var fixVersion = root.ContainsKey("fixVersion") ? (int)root.Int("fixVersion", DefaultFixVersion) : DefaultFixVersion;
-        var minVer = root.ContainsKey("minClientVersion") ? J.Str(root.Get("minClientVersion")) : def.MinClientVersion;
+        var minVer = root.ContainsKey("minClientVersion") ? root.Str("minClientVersion", def.MinClientVersion) : def.MinClientVersion;
         var forceKick = root.ContainsKey("forceKickOnVersionBump") && J.Truth(root.Get("forceKickOnVersionBump"));
         var maintenance = root.ContainsKey("maintenance") && J.Truth(root.Get("maintenance"));
-        var maintMsg = root.ContainsKey("maintenanceMessage") ? J.Str(root.Get("maintenanceMessage")) : def.MaintenanceMessage;
-        var notice = root.ContainsKey("notice") ? J.Str(root.Get("notice")) : "";
+        var maintMsg = root.ContainsKey("maintenanceMessage") ? root.Str("maintenanceMessage", def.MaintenanceMessage) : def.MaintenanceMessage;
+        var notice = root.ContainsKey("notice") ? root.Str("notice") : "";
         var httpPort = root.ContainsKey("httpPort") ? (int)root.Int("httpPort", 0) : 0;
         var gmEnabled = !root.ContainsKey("gmEnabled") || J.Truth(root.Get("gmEnabled"));
-        var gmPassword = root.ContainsKey("gmPassword") ? J.Str(root.Get("gmPassword")) : "";
+        var gmPassword = root.ContainsKey("gmPassword") ? root.Str("gmPassword") : "";
         var gmTokenTtl = root.ContainsKey("gmTokenTtlSeconds") ? root.Int("gmTokenTtlSeconds", DefaultGmTokenTtlSeconds) : DefaultGmTokenTtlSeconds;
         var watchMs = root.ContainsKey("watchIntervalMs") ? (int)root.Int("watchIntervalMs", DefaultWatchIntervalMs) : DefaultWatchIntervalMs;
 
         var yooRoot = def.YooAssetRoot;
-        if (root.ContainsKey("yooAssetRoot") && J.Str(root.Get("yooAssetRoot")) is { Length: > 0 } yRaw)
+        if (root.ContainsKey("yooAssetRoot") && root.Str("yooAssetRoot") is { Length: > 0 } yRaw)
             yooRoot = Path.IsPathRooted(yRaw) ? Path.GetFullPath(yRaw) : Path.GetFullPath(Path.Combine(dataDir, yRaw));
 
         var cdnRoot = def.CdnRoot;
-        if (root.ContainsKey("cdnRoot") && J.Str(root.Get("cdnRoot")) is { Length: > 0 } cRaw)
+        if (root.ContainsKey("cdnRoot") && root.Str("cdnRoot") is { Length: > 0 } cRaw)
             cdnRoot = Path.IsPathRooted(cRaw) ? Path.GetFullPath(cRaw) : Path.GetFullPath(Path.Combine(dataDir, cRaw));
 
         var ext = def.ExtBuildInfo;
@@ -169,11 +169,11 @@ public sealed class HotUpdateConfig
                 em.ContainsKey("defaultUpdateTicks") ? em.Int("defaultUpdateTicks", ext.DefaultUpdateTicks) : ext.DefaultUpdateTicks,
                 em.ContainsKey("dllUpdateTicks") ? em.Int("dllUpdateTicks", ext.DllUpdateTicks) : ext.DllUpdateTicks,
                 em.ContainsKey("configUpdateTicks") ? em.Int("configUpdateTicks", ext.ConfigUpdateTicks) : ext.ConfigUpdateTicks,
-                em.ContainsKey("version") ? J.Str(em.Get("version")) : ext.Version,
-                em.ContainsKey("workSpace") ? J.Str(em.Get("workSpace")) : ext.WorkSpace,
-                em.ContainsKey("buildCode") ? J.Str(em.Get("buildCode")) : ext.BuildCode,
+                em.ContainsKey("version") ? em.Str("version", ext.Version) : ext.Version,
+                em.ContainsKey("workSpace") ? em.Str("workSpace", ext.WorkSpace) : ext.WorkSpace,
+                em.ContainsKey("buildCode") ? em.Str("buildCode", ext.BuildCode) : ext.BuildCode,
                 em.ContainsKey("isDebugBuild") ? J.Truth(em.Get("isDebugBuild")) : ext.IsDebugBuild,
-                em.ContainsKey("defineList") ? J.Str(em.Get("defineList")) : ext.DefineList);
+                em.ContainsKey("defineList") ? em.Str("defineList", ext.DefineList) : ext.DefineList);
         }
 
         return new HotUpdateConfig(
@@ -215,6 +215,8 @@ public sealed class HotUpdateConfig
         return map;
     }
 
+    private static readonly object SaveGate = new();
+
     public void SavePatched(
         int? fixVersion = null,
         bool? forceKickOnVersionBump = null,
@@ -223,18 +225,21 @@ public sealed class HotUpdateConfig
         string? notice = null)
     {
         if (string.IsNullOrWhiteSpace(FilePath)) return;
-        OrderedMap root;
-        if (File.Exists(FilePath) && PyJson.ReadFile(FilePath) is OrderedMap existing)
-            root = existing;
-        else
-            root = ToJsonMap();
+        lock (SaveGate)
+        {
+            OrderedMap root;
+            if (File.Exists(FilePath) && PyJson.ReadFile(FilePath) is OrderedMap existing)
+                root = existing;
+            else
+                root = ToJsonMap();
 
-        if (fixVersion.HasValue) root["fixVersion"] = (long)Math.Max(1, fixVersion.Value);
-        if (forceKickOnVersionBump.HasValue) root["forceKickOnVersionBump"] = forceKickOnVersionBump.Value;
-        if (maintenance.HasValue) root["maintenance"] = maintenance.Value;
-        if (maintenanceMessage is not null) root["maintenanceMessage"] = maintenanceMessage;
-        if (notice is not null) root["notice"] = notice;
-        StateAccess.WriteAtomic(FilePath, root, 2);
+            if (fixVersion.HasValue) root["fixVersion"] = (long)Math.Max(1, fixVersion.Value);
+            if (forceKickOnVersionBump.HasValue) root["forceKickOnVersionBump"] = forceKickOnVersionBump.Value;
+            if (maintenance.HasValue) root["maintenance"] = maintenance.Value;
+            if (maintenanceMessage is not null) root["maintenanceMessage"] = maintenanceMessage;
+            if (notice is not null) root["notice"] = notice;
+            StateAccess.WriteAtomic(FilePath, root, 2);
+        }
     }
 
     public OrderedMap ToExtBuildJson() => new()

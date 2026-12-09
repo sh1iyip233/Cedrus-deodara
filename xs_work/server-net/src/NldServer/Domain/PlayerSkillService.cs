@@ -81,8 +81,9 @@ public sealed class PlayerSkillService
         if (!PlayerSkillData.TryGetLayerRequiredTotalLevel(def.Layer, out var requiredTotalLevel))
             return Error(Consts.OP_PLAYER_SKILL_LAYER_CFG_ERROR, $"[skill] upgrade invalid layer id={def.Id} layer={def.Layer}");
 
-        var syncedOnUpgrade = SyncUnlockedByActorLevel(data);
-        var currentLevel = PlayerSkillState.GetStoredLevel(data, def.Id);
+        // 先只读计算有效等级与总等级，全部校验通过后再落盘自动解锁状态，防止拒绝分支污染内存吞掉 mid=44
+        var effectiveLevels = PlayerSkillState.GetEffectiveLevels(data);
+        var currentLevel = effectiveLevels.FirstOrDefault(s => s.Id == def.Id).Level;
 
         if (currentLevel >= def.MaxLevel)
             return Error(Consts.OP_PLAYER_SKILL_IS_FULL, $"[skill] upgrade full id={def.Id} lv={currentLevel}/{def.MaxLevel}");
@@ -90,7 +91,7 @@ public sealed class PlayerSkillService
         if (targetLevel <= 0 || targetLevel <= currentLevel || targetLevel > def.MaxLevel)
             return Error(Consts.OP_PLAYER_SKILL_PARAM_ERROR, $"[skill] upgrade bad target id={def.Id} cur={currentLevel} target={targetLevel}");
 
-        var sumLevel = PlayerSkillState.GetSumLevel(data);
+        var sumLevel = effectiveLevels.Sum(s => s.Level);
         if (def.Layer > 0 && sumLevel < requiredTotalLevel)
             return Error(Consts.OP_PLAYER_SKILL_LAYER_NOT_OPEN, $"[skill] upgrade layer locked id={def.Id} layer={def.Layer} sum={sumLevel} need={requiredTotalLevel}");
 
@@ -109,6 +110,8 @@ public sealed class PlayerSkillService
             if (PlayerState.ItemCount(data, itemId) < need)
                 return Error(Consts.OP_PLAYER_SKILL_COST_NOT_ENOUGH, $"[skill] upgrade cost not enough id={def.Id} item={itemId} need={need} have={PlayerState.ItemCount(data, itemId)}");
         }
+
+        var syncedOnUpgrade = SyncUnlockedByActorLevel(data);
 
         var trackTasks = TaskService.IsActive(data);
         var tracker = new TaskTracker();
