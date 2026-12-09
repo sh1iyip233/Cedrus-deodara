@@ -230,6 +230,16 @@ internal static class DomainTests
             var engine=GachaEngine.Load(dir,new PythonRandom(1),Clock); Same(engine.SnapshotConfig(),row["config"],"config "+row["name"]); Saved(path,row["saved"],"config disk");
             Require(engine.GetPool(999999) is null,"unknown pool");
         }
+
+        var invalidDir = Area("config-invalid-shape");
+        var invalidPath = Path.Combine(invalidDir, "gacha.json");
+        foreach (var json in new[] { "null", "[]", "{\"pools\":null}" })
+        {
+            File.WriteAllText(invalidPath, json);
+            var engine = GachaEngine.Load(invalidDir, new PythonRandom(1), Clock);
+            Same(engine.SnapshotConfig(), Consts.CreateDefaultGacha(), $"fallback for {json}");
+            Require(File.ReadAllText(invalidPath) == json, "fallback must preserve the existing config file");
+        }
     }
     private static void Headers()
     {

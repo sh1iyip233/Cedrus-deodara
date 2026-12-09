@@ -94,7 +94,7 @@ public sealed class ActivityService
                 changed = true;
             }
 
-            if (def.Type == ActivityType.Sign && status == ActivityData.StatusRunning && (end == 0 || end > nowSec))
+            if (def.Type == ActivityType.Sign && status == ActivityData.StatusRunning && start <= nowSec && (end == 0 || end > nowSec))
             {
                 var sign = ActivityState.GetSign(data, actId);
                 var maxDays = ActivityData.Signs.TryGetValue(def.ConfigId, out var signDef) ? signDef.DayRewards.Count : 7;

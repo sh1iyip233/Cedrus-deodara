@@ -167,7 +167,8 @@ public sealed class HotUpdateService
                             !string.IsNullOrWhiteSpace(nextHot.Notice) &&
                             !string.Equals(nextHot.Notice, prevHot.Notice, StringComparison.Ordinal);
         var bpSeason = BattlePassService.ResolveTargetSeason(_runtime.Options);
-        var nowSec = _runtime.Clock.UnixSeconds;
+        var now = _runtime.Clock.UtcNow;
+        var nowSec = now.ToUnixTimeSeconds();
         var replay147 = _runtime.Replay.State.FirstOrDefault(f => ReplayFrames.Mid(f) == 147)?[2..] ?? [];
 
         foreach (var session in _runtime.Sessions.SnapshotOnlineSessions())
@@ -194,7 +195,14 @@ public sealed class HotUpdateService
                 frames.Add(new(21, _runtime.Gacha.BuildMid21(ctx.State)));
             if (changed.Contains("activities.json"))
             {
-                var body147 = StateAccess.Run(() => ctx.Activities.BuildLoginMid147(ctx.State.Data, replay147, nowSec, bpSeason, _runtime.Log));
+                var body147 = StateAccess.Run(() =>
+                {
+                    var activities = ctx.Activities;
+                    var data = ctx.State.Data;
+                    if (_runtime.Options.Save != 0 && activities.PrepareLogin(data, now, nowSec, bpSeason))
+                        ctx.State.SaveUnderLock();
+                    return activities.BuildLoginMid147(data, replay147, nowSec, bpSeason, _runtime.Log);
+                });
                 frames.Add(new(147, body147));
             }
             if (changed.Contains("shop.json") && _runtime.ShopConfig.IsLoaded)

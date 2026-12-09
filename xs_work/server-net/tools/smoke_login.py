@@ -147,12 +147,17 @@ def main():
 
     hello = read_frames(sock)
     print('hello:', [m for m, _ in hello])
+    if (2, b'\x10\x01') not in hello:
+        sys.exit('Handshake failed: expected mid=2 with a successful acknowledgement')
 
     # login: mid=6 (LOGIN_BILIBILI default probe)
     sock.sendall(frame(6, b'\x08\xec\x07', up, seq))
     seq += 1
     login = read_frames(sock)
     print('login:', [m for m, _ in login])
+    mids = {mid for mid, _ in login}
+    if 5 in mids or not {71, 148, 11}.issubset(mids):
+        sys.exit('Login failed: expected a session token and the initial player state')
 
     if args.interact:
         sock.sendall(frame(184, vi(1, 0) + vi(2, args.interact), up, seq))

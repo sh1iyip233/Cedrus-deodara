@@ -838,7 +838,15 @@ internal static class LoginReconnectHotUpdateTests
                     ["yooAssetRoot"] = yooDir
                 }, 1);
                 File.AppendAllText(Path.Combine(dir, "gacha.json"), " ");
-                PyJson.WriteFile(Path.Combine(dir, "activities.json"), new OrderedMap(), 1);
+                var activityStart = clock.UtcNow.ToUnixTimeSeconds() + 3600;
+                var activityEnd = activityStart + 86400;
+                PyJson.WriteFile(Path.Combine(dir, "activities.json"), new OrderedMap
+                {
+                    ["windows"] = new OrderedMap
+                    {
+                        ["10001"] = new List<object?> { activityStart, activityEnd, ActivityData.StatusRunning }
+                    }
+                }, 1);
                 File.AppendAllText(Path.Combine(dir, "shop.json"), " ");
 
                 var reloadResp = http.PostAsync("/admin/reload", null).GetAwaiter().GetResult();
@@ -853,6 +861,13 @@ internal static class LoginReconnectHotUpdateTests
                 var m15 = Messages.ParseMid15(liveFrames.First(f => f.Mid == 15).Body).Map("logic");
                 Require(m15.Int("31") == 5L, "live mid=15 must carry logic[31]=5");
                 Require(ParseMid64(liveFrames.First(f => f.Mid == 64).Body) == "Live Hotfix Notice", "mid=64 notice mismatch");
+                var signActivity = Wire.Walk(liveFrames.First(f => f.Mid == 147).Body)
+                    .Where(f => f.Number == 2 && f.Type == 2)
+                    .Select(f => Messages.ParsePairs(f.Bytes))
+                    .Single(fields => Messages.Number(fields, 1) == 10001);
+                Require(Messages.Number(signActivity, 2) == (ulong)activityStart &&
+                        Messages.Number(signActivity, 3) == (ulong)activityEnd,
+                    "live mid=147 must contain the configured activity window");
 
                 // 3. forceKickOnVersionBump=true + fixVersion=6 -> 立即推 mid=5(11 DR_VERSION_ERROR) 踢下线
                 PyJson.WriteFile(hotPath, new OrderedMap

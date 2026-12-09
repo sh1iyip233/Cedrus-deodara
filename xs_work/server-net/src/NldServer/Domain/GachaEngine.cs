@@ -24,7 +24,7 @@ public sealed class GachaEngine
         {
             try
             {
-                if (PyJson.ReadFile(FilePath) is OrderedMap cfg && cfg.ContainsKey("pools"))
+                if (ReadConfig(FilePath) is { } cfg)
                     config = cfg;
             }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException or FormatException or System.Text.DecoderFallbackException) { }
@@ -37,13 +37,14 @@ public sealed class GachaEngine
         if (!File.Exists(path)) { cfg = Consts.CreateDefaultGacha(); StateAccess.WriteAtomic(path, cfg); }
         else
         {
-            try { cfg = (OrderedMap)PyJson.ReadFile(path)!; }
+            try { cfg = ReadConfig(path) ?? Consts.CreateDefaultGacha(); }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException or FormatException or System.Text.DecoderFallbackException)
             { cfg = Consts.CreateDefaultGacha(); }
-            if (!cfg.ContainsKey("pools")) cfg = Consts.CreateDefaultGacha();
         }
         return new(path, cfg, random, clock, hot ?? new HotConfig(dataDir), cultivation);
     }
+    private static OrderedMap? ReadConfig(string path) =>
+        PyJson.ReadFile(path) is OrderedMap cfg && cfg.Get("pools") is OrderedMap ? cfg : null;
     public OrderedMap SnapshotConfig() => StateAccess.IsHeldByCurrentFlow
         ? StateAccess.Clone(config)
         : StateAccess.Run(() => StateAccess.Clone(config));

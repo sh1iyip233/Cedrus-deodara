@@ -9,7 +9,7 @@
 #>
 param(
     [string]$Version = '1.1.0',
-    [string]$OutputBase = 'd:\Cedrus deodara\release',
+    [string]$OutputBase = (Join-Path $PSScriptRoot '../../release'),
     [switch]$SkipZip
 )
 
@@ -19,6 +19,7 @@ $env:DOTNET_SKIP_FIRST_TIME_EXPERIENCE = '1'
 
 $ServerNetDir = $PSScriptRoot
 $WorkRoot = Split-Path (Split-Path $ServerNetDir -Parent) -Parent
+$OutputBase = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputBase)
 $PkgName = '雪松私服一键包'
 $PkgRoot = Join-Path $OutputBase $PkgName
 $ZipPath = Join-Path $OutputBase "${PkgName}_v${Version}.zip"
@@ -34,8 +35,13 @@ if (-not (Test-Path $SrcApk)) {
 }
 
 Write-Host "[1/5] 清理并准备输出目录: $PkgRoot" -ForegroundColor Cyan
-if (Test-Path $PkgRoot) {
-    Remove-Item -Recurse -Force $PkgRoot
+if (Test-Path -LiteralPath $PkgRoot) {
+    $existing = Get-Item -LiteralPath $PkgRoot -Force
+    if (-not $existing.PSIsContainer -or $existing.Parent.FullName.TrimEnd('\', '/') -ne $OutputBase.TrimEnd('\', '/') -or
+        ($existing.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+        throw "无法安全替换输出目录: $PkgRoot"
+    }
+    Remove-Item -LiteralPath $existing.FullName -Recurse -Force
 }
 New-Item -ItemType Directory -Force -Path `
     $PkgRoot, `
@@ -364,13 +370,8 @@ exit /b %RC%
 Write-CrLfUtf8 (Join-Path $PkgRoot '5.重置存档.bat') @'
 @echo off
 chcp 65001 >nul
-setlocal EnableExtensions EnableDelayedExpansion
+setlocal EnableExtensions DisableDelayedExpansion
 title 重置雪松私服存档（自动备份）
-
-set "ROOT=%~dp0"
-set "ROOT_CLEAN=%ROOT:~0,-1%"
-set "DATA_DIR=%ROOT_CLEAN%\data"
-set "BACKUP_ROOT=%ROOT_CLEAN%\backup"
 
 echo ============================================================
 echo   雪松本地私服 - 存档重置工具
@@ -391,6 +392,7 @@ for /f "tokens=2 delims=," %%P in ('tasklist /FI "IMAGENAME eq NldServer.exe" /F
     )
 )
 
+set "CONFIRM="
 set /p "CONFIRM=请输入 YES 并按回车确认重置存档（输入其他内容取消）: "
 if /I not "%CONFIRM%"=="YES" (
     echo.
@@ -399,32 +401,58 @@ if /I not "%CONFIRM%"=="YES" (
     exit /b 0
 )
 
-for /f "usebackq delims=" %%T in (`powershell -NoProfile -Command "Get-Date -Format 'yyyyMMdd_HHmmss'"`) do set "STAMP=%%T"
-set "BAK_DIR=%BACKUP_ROOT%\save_%STAMP%"
-mkdir "%BAK_DIR%" >nul 2>&1
-
-echo.
-echo [1/2] 正在备份现有存档到: %BAK_DIR%
-for %%F in (savestate.json accounts.json mails.json legions.json) do (
-    if exist "%DATA_DIR%\%%F" copy /y "%DATA_DIR%\%%F" "%BAK_DIR%\" >nul
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0bin\reset_save.ps1"
+if errorlevel 1 (
+    echo.
+    echo [错误] 重置未完成，请查看上方错误和备份路径。
+    pause
+    exit /b 1
 )
-if exist "%DATA_DIR%\accounts" (
-    xcopy /E /I /Y "%DATA_DIR%\accounts" "%BAK_DIR%\accounts" >nul
-)
-
-echo [2/2] 正在清理旧存档文件...
-del /q "%DATA_DIR%\savestate.json*" >nul 2>&1
-del /q "%DATA_DIR%\accounts.json*" >nul 2>&1
-del /q "%DATA_DIR%\mails.json*" >nul 2>&1
-del /q "%DATA_DIR%\legions.json*" >nul 2>&1
-if exist "%DATA_DIR%\accounts" rmdir /s /q "%DATA_DIR%\accounts"
 
 echo.
 echo 重置完成！下次启动「1.启动私服.bat」后将自动生成全新初始存档。
-echo 如需恢复旧存档，可将 %BAK_DIR% 中的文件复制回 data\ 目录。
+echo 如需恢复旧存档，可将上方备份目录中的文件复制回 data\ 目录。
 echo.
 pause
 exit /b 0
+'@
+
+Write-CrLfUtf8 (Join-Path $PkgRoot 'bin\reset_save.ps1') @'
+$ErrorActionPreference = 'Stop'
+$root = Split-Path -Parent $PSScriptRoot
+$dataDir = Join-Path $root 'data'
+$data = Get-Item -LiteralPath $dataDir -Force
+$accountsDir = Join-Path $dataDir 'accounts'
+$accounts = Get-Item -LiteralPath $accountsDir -Force -ErrorAction SilentlyContinue
+foreach ($entry in @($data, $accounts)) {
+    if ($entry -and (-not $entry.PSIsContainer -or ($entry.Attributes -band [IO.FileAttributes]::ReparsePoint))) {
+        throw "Expected a local directory: $($entry.FullName)"
+    }
+}
+if ($accounts -and $accounts.FullName -ne $accountsDir) {
+    throw "Unexpected accounts directory: $($accounts.FullName)"
+}
+
+$files = @(Get-ChildItem -LiteralPath $dataDir -File -Force | Where-Object {
+    $_.Name -like 'savestate.json*' -or $_.Name -like 'accounts.json*' -or
+    $_.Name -like 'mails.json*' -or $_.Name -like 'legions.json*'
+})
+$backupDir = Join-Path (Join-Path $root 'backup') ('save_' + (Get-Date -Format 'yyyyMMdd_HHmmss_fffffff'))
+[IO.Directory]::CreateDirectory($backupDir) | Out-Null
+Write-Host "Backup: $backupDir"
+foreach ($file in $files) {
+    Copy-Item -LiteralPath $file.FullName -Destination $backupDir -Force
+}
+if ($accounts) {
+    Copy-Item -LiteralPath $accounts.FullName -Destination $backupDir -Recurse -Force
+}
+
+foreach ($file in $files) {
+    Remove-Item -LiteralPath $file.FullName -Force
+}
+if ($accounts) {
+    Remove-Item -LiteralPath $accounts.FullName -Recurse -Force
+}
 '@
 
 Write-CrLfUtf8 (Join-Path $PkgRoot '使用说明.txt') (@'

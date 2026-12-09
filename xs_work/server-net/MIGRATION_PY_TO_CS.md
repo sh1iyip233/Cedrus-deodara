@@ -26,7 +26,7 @@ run.ps1 固定进程工作目录为 server-net。默认数据目录 `../server`�
 | level_ids.txt | 从 capture-dir 读取，不依赖遗留源码目录位置 |
 | sbox_init.json | 256 项握手 S-box，启动读取 |
 
-现行设备入口为 server/start.bat、scripts/start_private_server.ps1、server/helper.sh 的 restart_srv。停止脚本仍按 32011 监听进程终止网关。helper 的 PYTHON 与 DSH_PYTHON 环境变量保留给图像/研究工具；它们不再用于启动网关。PowerShell 的 NoApp、Announce 入口保留；Announce 是旧 MVP 调用兼容项，显式传入时提示改用 mails.json，不再覆盖邮件正文。旧 MVP 的延时和逐帧 ACK 参数不传给现行程序。
+仓库中的模拟器联调入口为 `server-net/start.bat` 和 `scripts/start_private_server.ps1`。启动脚本会检查模拟器在线状态、ADB 转发和设备端重定向，再启动本地网关。若模拟器的 ADB 安装在其他目录，可用 PowerShell 参数 `-AdbPath` 指定。`-NoApp` 跳过启动游戏，`-Announce` 保留旧调用兼容，邮件内容由 `mails.json` 管理。停止入口为 `scripts/stop_private_server.ps1`，按 32011 监听进程停止网关并检查设备端转发清理结果。
 
 ## 冻结基线与映射
 
