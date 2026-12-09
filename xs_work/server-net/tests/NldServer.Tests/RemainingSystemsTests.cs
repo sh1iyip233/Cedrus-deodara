@@ -378,6 +378,8 @@ internal static class RemainingSystemsTests
             var team1 = Wire.Cat(Wire.Vi(1, 100001), Wire.Ld(2, Wire.Pack([100001UL, 100002UL])), Wire.Vi(3, 1));
             var startMap10003Locked = Wire.Cat(Wire.Vi(1, 10003), Wire.Ld(2, team1));
             var startMap10002 = Wire.Cat(Wire.Vi(1, 10002), Wire.Ld(2, team1));
+            var invalidTeam = Wire.Cat(Wire.Vi(1, 10002), Wire.Ld(2, Wire.Vi(1, 100099)));
+            var emptyTeam = Wire.Cat(Wire.Vi(1, 10002), Wire.Ld(2, Wire.Vi(3, 1)));
             var deadHp = Wire.Cat(Wire.Vi(1, 100001), Wire.Cat(Wire.Varint((2 << 3) | 5), BitConverter.GetBytes(0.0f)));
             var saveBattle = Wire.Cat(Wire.Ld(1, deadHp), Wire.Ld(3, [0xDE, 0xAD, 0xBE, 0xEF]));
             var resurrect = Wire.Cat(Wire.Vi(1, 1), Wire.Vi(2, 100001));
@@ -387,6 +389,8 @@ internal static class RemainingSystemsTests
                 (6, LoginBody()),
                 // Map 10003 requires passing 10002 first -> OP_LEGION_PVE_MAP_NOT_UNLOCK
                 (161, startMap10003Locked),
+                (161, invalidTeam),
+                (161, emptyTeam),
                 // Start map 10002 -> OK
                 (161, startMap10002),
                 // Save battle data with 100001 HP=0
@@ -400,7 +404,8 @@ internal static class RemainingSystemsTests
             );
 
             var op161 = OpResultsFor(frames, 161);
-            Require(op161.Count == 3 && op161[0].Result == Consts.OP_LEGION_PVE_MAP_NOT_UNLOCK && op161[1].Result == 0 && op161[2].Result == 0,
+            Require(op161.Select(result => result.Result).SequenceEqual([Consts.OP_LEGION_PVE_MAP_NOT_UNLOCK,
+                    Consts.OP_LEGION_PVE_CHAR_ERROR, Consts.OP_LEGION_PVE_TEAM_COUNT_ERROR, 0L, 0L]),
                 $"Unexpected mid=161 results: {string.Join(",", op161)}");
             Require(OpResultsFor(frames, 170).Single().Result == 0, "mid=170 save battle data failed");
             Require(OpResultsFor(frames, 163).Single().Result == 0, "mid=163 resurrect failed");
@@ -482,6 +487,7 @@ internal static class RemainingSystemsTests
                 // 100: Move -> Occupy central outpost -> Attack enemy -> Occupy enemy fortress (wins battle -> mid=129!)
                 (100, Wire.Cat(Wire.Vi(1, 2), Wire.Vi(2, 15), Wire.Vi(3, 20))),
                 (100, Wire.Cat(Wire.Vi(1, 4), Wire.Vi(2, 20), Wire.Vi(3, 20))),
+                (100, Wire.Cat(Wire.Vi(1, 4), Wire.Vi(2, 20), Wire.Vi(3, 20))),
                 (100, Wire.Cat(Wire.Vi(1, 3), Wire.Vi(2, 35), Wire.Vi(3, 20), Wire.Vi(4, 900001))),
                 (100, Wire.Cat(Wire.Vi(1, 4), Wire.Vi(2, 36), Wire.Vi(3, 20))),
                 // 110: Query battle log (should now have 1 finished battle!)
@@ -492,9 +498,26 @@ internal static class RemainingSystemsTests
 
             foreach (var mid in new[] { 89, 123, 137, 138, 92, 99, 107, 110, 122 })
                 Require(OpResultsFor(frames, mid).Single().Result == 0, $"GVG mid={mid} failed");
-            Require(OpResultsFor(frames, 100).Count == 4 && OpResultsFor(frames, 100).All(x => x.Result == 0), "GVG commands mid=100 failed");
+            Require(OpResultsFor(frames, 100).Count == 5 && OpResultsFor(frames, 100).All(x => x.Result == 0), "GVG commands mid=100 failed");
+            Require(frames.Count(f => f.Mid == 139) == 2, "Occupying an already captured building must not score twice");
             foreach (var s2c in new[] { 121, 124, 95, 94, 101, 102, 133, 134, 108, 104, 109, 139, 105, 106, 103, 129, 111 })
                 Require(frames.Any(f => f.Mid == s2c), $"GVG expected S2C mid={s2c} missing");
+
+            var actorId = rt.PrimaryActorId;
+            Require(rt.Legions.BattleSignUp(actorId, true).OpResult == 0 && rt.Legions.EnterBattlefield(actorId).OpResult == 0,
+                "A new battlefield must be available after the last battle ends");
+            Require(rt.Legions.ExecuteBattleCommand(actorId, new(4, 21, 20, 0)).OpResult == Consts.OP_LEGION_BATTLE_TARGET_POS_INVALID,
+                "Capturing an empty tile must not capture a different building");
+            clock.UtcNow = clock.UtcNow.AddMinutes(30);
+            Require(rt.Legions.ExecuteBattleCommand(actorId, new(2, 15, 20, 0)).OpResult == Consts.OP_LEGION_BATTLE_NOT_START,
+                "Commands must stop at the advertised battlefield deadline");
+            var timeout = rt.Legions.FinishExpiredBattlefields().Single();
+            Require(timeout.TargetActorId == actorId && timeout.Frames.Any(f => f.Mid == 129) && rt.Legions.FinishExpiredBattlefields().Length == 0,
+                "Timeout must settle exactly once and notify the viewer");
+            var reloaded = CreateRuntime(BuildOptions(dir), clock);
+            var logFrame = reloaded.Legions.GetBattleLogs(0).SelfFrames.Single(f => f.Mid == 111);
+            Require(Wire.Walk(logFrame.Body).Count(f => f.Number == 1 && f.Type == 2) == 2,
+                "The finished and timed-out battles must both survive restart");
         }
         finally { Cleanup(dir); }
     }

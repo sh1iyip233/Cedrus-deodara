@@ -66,7 +66,7 @@ public sealed class ActivityService
                 && status == ActivityData.StatusRunning
                 && (end == 0 || end > nowSec);
 
-            if (def.Type == ActivityType.GoodsShow && ActivityData.GoodsShows.TryGetValue(def.ConfigId, out var gs))
+            if (status == ActivityData.StatusRunning && def.Type == ActivityType.GoodsShow && ActivityData.GoodsShows.TryGetValue(def.ConfigId, out var gs))
             {
                 var allDone = gs.PurchaseList.Length > 0 && gs.PurchaseList.All(id => ShopState.PurchasedCount(data, id) >= 1);
                 status = allDone ? ActivityData.StatusDone : ActivityData.StatusRunning;
@@ -181,7 +181,7 @@ public sealed class ActivityService
             if (f.Number != 2 || f.Type != 2) continue;
             var pairs = Messages.ParsePairs(f.Bytes);
             var id = (long)Messages.Number(pairs, 1);
-            if (id != 0 && !_config.DisabledIds.Contains(id) && !order.Contains(id))
+            if (_config.IsEnabled(id, battlePassSeason) && !order.Contains(id))
                 order.Add(id);
         }
         foreach (var id in enabled)
@@ -474,7 +474,7 @@ public sealed class ActivityService
 
     public bool IsActivityRunning(OrderedMap data, long activityId, long nowSec)
     {
-        if (activityId <= 0 || _config.DisabledIds.Contains(activityId))
+        if (!_config.IsEnabled(activityId, _battlePassSeason))
             return false;
 
         if (_config.WindowOverrides.TryGetValue(activityId, out var ov))
@@ -482,9 +482,6 @@ public sealed class ActivityService
 
         if (ActivityState.GetWindow(data, activityId) is { } win)
             return win.Status == ActivityData.StatusRunning && (win.StartTime == 0 || nowSec >= win.StartTime) && (win.EndTime == 0 || nowSec < win.EndTime);
-
-        if (!_config.ResolveEnabledIds(_battlePassSeason).Contains(activityId))
-            return false;
 
         // 尚未经 PrepareLogin 建窗时（如离线脚本/单测直接发请求）：
         // ActorBorn 仍须严格校验建号时间 + BornDayCount；其余启用活动按运行中放行。
@@ -498,7 +495,7 @@ public sealed class ActivityService
     }
 
     public long GetActivityStartTime(OrderedMap data, long activityId) =>
-        ActivityState.GetStartTime(data, activityId);
+        _config.WindowOverrides.TryGetValue(activityId, out var window) ? window.StartTime : ActivityState.GetStartTime(data, activityId);
 
     /// <summary>
     /// 查询当前对指定章节类型生效的关卡掉落倍率加成（<see cref="ActivityType.LevelBonus"/>，如 10002 双倍掉落）。
@@ -577,14 +574,9 @@ public sealed class ActivityService
     {
         if (levelId <= 0 || runCount <= 0) return;
 
-        long actId = 0;
-        if (ActivityData.LevelToActivity.TryGetValue(levelId, out var byLv))
-            actId = byLv;
-        else if (StageData.TryGetChapterForLevel(levelId, out var ch))
-        {
-            if (ch.ActivityId > 0) actId = ch.ActivityId;
-            else if (ActivityData.ChapterToActivity.TryGetValue(ch.Id, out var byCh)) actId = byCh;
-        }
+        StageData.TryGetChapterForLevel(levelId, out var chapter);
+        var nowSec = _clock.UnixSeconds;
+        var actId = ActivityData.StageActivityIds(levelId, chapter).FirstOrDefault(id => IsActivityRunning(data, id, nowSec));
         if (actId <= 0) return;
 
         var delta = checked((100L + Math.Max(0, starsCount) * 50L) * runCount);
@@ -595,7 +587,7 @@ public sealed class ActivityService
         {
             foreach (var overview in ActivityData.Activities.Values)
             {
-                if (overview.Id != actId && overview.Type is ActivityType.FlareActivityOverview or ActivityType.ActivityOverview)
+                if (overview.Id != actId && IsActivityRunning(data, overview.Id, nowSec))
                 {
                     if (def.GroupId == 200 && overview.Type == ActivityType.FlareActivityOverview)
                         ActivityState.AddRankScore(data, overview.Id, delta);

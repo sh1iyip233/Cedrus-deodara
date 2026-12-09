@@ -136,7 +136,7 @@ public sealed class BattleSessionContext
     /// <summary>
     /// 退出结算（<c>mid=20</c>）合理性复核：星级长度/取值边界、失败任务与胜利结果冲突检测。
     /// </summary>
-    public bool ValidateExit(long levelId, bool ok, long[] stars, out int opResult)
+    public bool ValidateExit(long levelId, bool isTraining, bool ok, long[] stars, out int opResult)
     {
         opResult = Consts.OP_OK;
         if (stars.Length > 3)
@@ -152,7 +152,12 @@ public sealed class BattleSessionContext
                 return false;
             }
         }
-        if (ok && ActiveLevelId == levelId && levelId > 0 && SawFailTask && !SawSuccessTask)
+        if (levelId <= 0 || ActiveLevelId != levelId || IsTraining != isTraining)
+        {
+            opResult = Consts.OP_LEVEL_EXIT_INVALID;
+            return false;
+        }
+        if (ok && SawFailTask && !SawSuccessTask)
         {
             opResult = Consts.OP_LEVEL_TASK_DATA_ERROR;
             return false;

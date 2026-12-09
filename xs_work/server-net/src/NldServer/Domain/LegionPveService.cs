@@ -74,8 +74,9 @@ public sealed class LegionPveService
                 Consts.LEGION_PVE_DEFAULT_SEASON, 0, [], [], 0, 0, 0, 0, [], 0, 0, [], 0, 0, [], [], [], [], updateFlag));
         }
 
-        var manualHex = J.Str(root.Get("manualBattleDataHex"));
-        var manualBytes = manualHex.Length > 0 ? Convert.FromHexString(manualHex) : [];
+        byte[] manualBytes;
+        try { manualBytes = Convert.FromHexString(root.Str("manualBattleDataHex")); }
+        catch (FormatException) { manualBytes = []; }
         return Messages.BuildMid171ActorLegionPve(new Messages.ActorLegionPveData(
             Season: root.Int("season", Consts.LEGION_PVE_DEFAULT_SEASON),
             ManualMapId: root.Int("manualMapId"),
@@ -119,6 +120,8 @@ public sealed class LegionPveService
                     return Fail(161, Consts.OP_LEGION_PVE_UNIT_DUP, $"[legion-pve] start dup unit={u} in team");
             }
             if (team.Commander > 0) teamUnitSet.Add(team.Commander);
+            if (teamUnitSet.Count == 0)
+                return Fail(161, Consts.OP_LEGION_PVE_TEAM_COUNT_ERROR, "[legion-pve] start with an empty team");
             foreach (var u in teamUnitSet)
             {
                 if (!seenAcrossTeams.Add(u))
@@ -139,6 +142,19 @@ public sealed class LegionPveService
 
             if (map.CostItemId > 0 && PlayerState.ItemCount(data, map.CostItemId) < 1)
                 return Fail(161, Consts.OP_LEGION_PVE_COST_NOT_ENOUGH, $"[legion-pve] start missing cost item={map.CostItemId}");
+
+            foreach (var id in seenAcrossTeams)
+            {
+                if (TeamData.IsVehicleId(id))
+                {
+                    if (!TeamData.IsKnownVehicle(id) || !PlayerState.HasVehicle(data, id))
+                        return Fail(161, Consts.OP_LEGION_PVE_VEHICLE_ERROR, $"[legion-pve] start unowned vehicle={id}");
+                }
+                else if (!data.Map("chars").ContainsKey(PlayerState.Key(id)))
+                {
+                    return Fail(161, Consts.OP_LEGION_PVE_CHAR_ERROR, $"[legion-pve] start unowned char={id}");
+                }
+            }
 
             // 校验出战单位未阵亡（hp <= 0 需先复活）
             if (rootRO is not null)
@@ -379,10 +395,16 @@ public sealed class LegionPveService
     {
         var cm = root.Map("charactersHp");
         foreach (var c in charsHp)
-            if (c.Id > 0) cm[PlayerState.Key(c.Id)] = (double)Math.Clamp(c.Hp, 0f, 1f);
+        {
+            var key = PlayerState.Key(c.Id);
+            if (float.IsFinite(c.Hp) && cm.ContainsKey(key)) cm[key] = (double)Math.Clamp(c.Hp, 0f, 1f);
+        }
         var vm = root.Map("vehiclesHp");
         foreach (var v in vehHp)
-            if (v.Id > 0) vm[PlayerState.Key(v.Id)] = (double)Math.Clamp(v.Hp, 0f, 1f);
+        {
+            var key = PlayerState.Key(v.Id);
+            if (float.IsFinite(v.Hp) && vm.ContainsKey(key)) vm[key] = (double)Math.Clamp(v.Hp, 0f, 1f);
+        }
     }
 
     private static long[] ReadLongList(List<object?>? raw) =>

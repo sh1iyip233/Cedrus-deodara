@@ -38,15 +38,29 @@ public sealed class HotConfig(string dataDir, long[]? battleFallback = null)
             {
                 var range = part.Split('-');
                 var first = long.Parse(range[0], CultureInfo.InvariantCulture); var last = long.Parse(range[1], CultureInfo.InvariantCulture);
+                if (first is < 1 or > ushort.MaxValue || last is < 1 or > ushort.MaxValue) throw new FormatException($"Invalid message range: {part}");
                 for (var id = first; id <= last; id++) if (!BattleMidsExcluded.Contains(id)) result.Add(id);
             }
             else
             {
                 var single = long.Parse(part, CultureInfo.InvariantCulture);
+                if (single is < 1 or > ushort.MaxValue) throw new FormatException($"Invalid message ID: {part}");
                 if (!BattleMidsExcluded.Contains(single)) result.Add(single);
             }
         }
         return result.Count > 0 ? result.ToArray() : (long[])(battleFallback ?? []).Clone();
+    }
+
+    public long[] ReadSettlementBattleMids(Log log, bool preserveReplay)
+    {
+        long[] mids;
+        try { mids = ReadBattleMids(); }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or FormatException or OverflowException or IndexOutOfRangeException)
+        {
+            log.Write($"  [br] battle_mids.txt unavailable, using command-line fallback: {error.Message}");
+            mids = battleFallback ?? [];
+        }
+        return preserveReplay ? mids : mids.Where(id => id is >= 1 and <= ushort.MaxValue && !BattleMidsExcluded.Contains(id)).Distinct().ToArray();
     }
     internal string ReadRawVariants() => Utf8.DecodeStrict(File.ReadAllBytes(Path.Combine(DataDir, "raffle_variant.txt")));
     public OrderedMap ReadRaffleVariants()

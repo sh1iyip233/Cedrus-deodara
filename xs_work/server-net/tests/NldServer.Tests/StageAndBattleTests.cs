@@ -38,13 +38,39 @@ internal static class StageAndBattleTests
             ("S2 Non-tutorial Luban settlement & sweep drops (first-clear / repeat / premium / random)", LubanDropsSettlementAndSweep),
             ("S3 Stage entry gates (Unlocks, DailyLimit + 05:00 rollover, WeekDays schedule, mid=18 sync)", StageEntryGatesAndPeriodRollover),
             ("S4 Battle reports (PostFightData + freeze guard, PostTask + fail-task guard, mid=149, mid=199->200)", BattleReportsAndHighFreqMids),
-            ("S5 Training team creation (mid=168 restrictions & persistence) and mid=159/160 flow", TrainingTeamAndStageFlow)
+            ("S5 Training team creation (mid=168 restrictions & persistence) and mid=159/160 flow", TrainingTeamAndStageFlow),
+            ("S6 Unlock uses real stage IDs and bad battle configuration preserves settlement", UnlockAndSettlementConfiguration)
         ];
     }
 
     private static void Require(bool condition, string message)
     {
         if (!condition) throw new InvalidOperationException(message);
+    }
+
+    private static void UnlockAndSettlementConfiguration()
+    {
+        const long oldTaskId = 5104201;
+        const long customLevelId = 999998;
+        var state = BaseState(60, 500, (oldTaskId, [1L, 1L, 1L]));
+        var dir = CreateArea("unlock", state);
+        try
+        {
+            var rt = CreateRuntime(BuildOptions(dir, "--unlock", "1", "--unlock-star", "1", "--extra-levels", customLevelId.ToString(),
+                "--battle-mids", "120,186"), new MutableClock(DateTimeOffset.Parse("2026-11-26T12:00:00+08:00")));
+            var records = rt.State.Snapshot().Map("levels");
+            Require(!records.ContainsKey(oldTaskId.ToString()), "Old task ID must be removed from the stage records");
+            Require(records.Count == StageData.Levels.Count + 1 && TaskEvaluator.IsLevelPassed(rt.State.Snapshot(), customLevelId),
+                "Unlock must use the real level table and retain explicitly configured extra stages");
+            var levelFrame = rt.Patcher.Patch(rt.Replay.State, 300001).Single(f => ReplayFrames.Mid(f) == 18);
+            Require(Messages.ParseMid18(levelFrame[2..]).Map("levels").Count == records.Count, "Login must sync all unlocked stages");
+
+            File.WriteAllText(Path.Combine(dir, "battle_mids.txt"), "120-9999999999");
+            var frames = SendAfterLogin(rt, (19, EnterReq(100101)), (20, ExitReq("17179171_100101_1", ok: true, stars: [1, 1, 1])));
+            Require(frames.Any(f => f.Mid == 10 && ParseOp(f.Body) == (20, 0)) && frames.Count(f => f.Mid == 186) == 1 &&
+                    frames.Any(f => f.Mid == 120), "Malformed configuration must use the fallback without discarding or overwriting the settlement UI");
+        }
+        finally { Cleanup(dir); }
     }
 
     private static string CreateArea(string name, OrderedMap? state = null)
@@ -421,9 +447,16 @@ internal static class StageAndBattleTests
                 $"Victory after FailTaskId without SuccessTaskId must fail {Consts.OP_LEVEL_TASK_DATA_ERROR}");
             Require(!TaskEvaluator.IsLevelPassed(rt.State.Snapshot(), 100101), "Rejected forged victory must not mark 100101 passed");
 
-            // 4) 保留 mid=151 冻结兜底：同一快照连续发送 4 帧（首帧 stuck=0，第 4 帧 stuck=3）自动触发兜底结算 [1,0,0]
+            // Paused tutorial battles send identical snapshots without a success task.
+            var paused = SendAfterLogin(rt,
+                (19, EnterReq(100101)), (151, goodUnit), (151, goodUnit), (151, goodUnit), (151, goodUnit));
+            Require(paused.Count(f => f.Mid == 10 && ParseOp(f.Body) == (151, Consts.OP_OK)) == 4 &&
+                    !TaskEvaluator.IsLevelPassed(rt.State.Snapshot(), 100101), "A paused battle must not auto-settle");
+
+            // The fallback remains available when the battle already reported its success task.
             var frozen = SendAfterLogin(rt,
                 (19, EnterReq(100101)),
+                (154, Wire.Vi(1, 10100)),
                 (151, goodUnit),
                 (151, goodUnit),
                 (151, goodUnit),
@@ -432,6 +465,9 @@ internal static class StageAndBattleTests
                 "mid=151 3x repeated payload must still trigger freeze-guard auto settlement");
             var stars100101 = LevelStarRewardService.LevelStars(rt.State.Snapshot(), 100101);
             Require(stars100101.SequenceEqual([1L, 0L, 0L]), $"Freeze guard must settle [1,0,0], got [{string.Join(",", stars100101)}]");
+            var late = SendAfterLogin(rt, (151, goodUnit), (151, goodUnit), (151, goodUnit), (151, goodUnit));
+            Require(late.Count(f => f.Mid == 10 && ParseOp(f.Body) == (151, Consts.OP_OK)) == 4 && late.All(f => f.Mid != 18),
+                "Late snapshots must not settle the last persisted stage again");
 
             // 5) 非法星级（4 颗星 / 非 0/1 值）拒绝 22005 / 22003
             var badStars = SendAfterLogin(rt,
@@ -512,7 +548,10 @@ internal static class StageAndBattleTests
             rt.State.Save();
             var firstClear = SendAfterLogin(rt,
                 (159, Wire.Vi(1, 330101)),
+                (160, Wire.Cat(Wire.Vi(1, 1), Wire.Ld(2, Wire.Pack([1UL, 1UL, 1UL])), Wire.Ld(3, Utf8.Encode("17179171_100101_1")))),
                 (160, Wire.Cat(Wire.Vi(1, 1), Wire.Ld(2, Wire.Pack([1UL, 1UL, 1UL])), Wire.Ld(3, Utf8.Encode("17179171_330101_1")))));
+            Require(firstClear.Any(f => f.Mid == 10 && ParseOp(f.Body) == (160, Consts.OP_LEVEL_EXIT_INVALID)) &&
+                    !TaskEvaluator.IsLevelPassed(rt.State.Snapshot(), 100101), "Training must reject a result for another stage and keep the real attempt active");
             Require(firstClear.Any(f => f.Mid == 10 && ParseOp(f.Body) == (159, 0)), "mid=159 must succeed after 100005 passed");
             var m23Train = ParseMid23(firstClear.First(f => f.Mid == 23).Body);
             Require(m23Train.Source == Consts.SRC_TRAINING_LEVEL && m23Train.Items[2] == 20,

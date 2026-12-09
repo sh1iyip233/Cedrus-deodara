@@ -23,7 +23,7 @@ run.ps1 固定进程工作目录为 server-net。默认数据目录 `../server`�
 | battle_mids.txt | 每次结算热读；缺失/空配置回退 CLI 区间 |
 | raffle_variant.txt | 动员/记录请求热读；实验变量按原实现保留 |
 | frames_login.txt | S→C 标记与下一行 hex 的双行回放格式，启动加载 |
-| level_ids.txt | 从 capture-dir 读取，不依赖遗留源码目录位置 |
+| level_ids.txt | 历史回放关卡清单。正常模式使用 `StageData` 的真实关卡 ID，历史清单用于识别旧存档误写的任务 ID。 |
 | sbox_init.json | 256 项握手 S-box，启动读取 |
 
 仓库中的模拟器联调入口为 `server-net/start.bat` 和 `scripts/start_private_server.ps1`。启动脚本会检查模拟器在线状态、ADB 转发和设备端重定向，再启动本地网关。若模拟器的 ADB 安装在其他目录，可用 PowerShell 参数 `-AdbPath` 指定。`-NoApp` 跳过启动游戏，`-Announce` 保留旧调用兼容，邮件内容由 `mails.json` 管理。停止入口为 `scripts/stop_private_server.ps1`，按 32011 监听进程停止网关并检查设备端转发清理结果。
@@ -90,7 +90,7 @@ run.ps1 固定进程工作目录为 server-net。默认数据目录 `../server`�
 
 C→S 帧是明文长度加 RC4(mid、seq、protobuf)，S→C 全程明文。mid=2 回 10 01；握手后 KSA 输入为 8 字节小端整数 1。进关 variant 3 保留七帧链。帧长非正或超过 65535 即断连。心跳保存完整 64 位毫秒。
 
-mid=20 与 mid=151 使用同一个 LevelSettler。撤退不记通关/奖励，回复读取已有记录；所有结算都发 BattleResult。冻结守卫在第一份快照时 stuck=0，相同第三次重复时触发，以 [1,0,0] 兜底后重置；变化载荷重置计数。
+mid=20 与 mid=151 使用同一个 LevelSettler。撤退只回复已有记录。正常模式下，冻结兜底需要当前普通关已上报成功任务，因为教程暂停时也会连续收到相同快照。满足条件后，第三次重复触发 `[1,0,0]` 兜底结算。`--tutorial-reward 0` 保留历史回放规则。
 
 mid=59 保留双引导槽和 sub+1 持久化，mid=17 忽略无效 UTF-8 并回 mid=10+11；其他指定入口使用替换式 UTF-8。角色升级回全量 mid=13；领邮件补发 mid=12、33。扫荡校验 79/80，星级逐颗 max 合并。47 池保底、同组继承、特别任命校验、POINT 与重复折算保持 oracle 结果。
 
@@ -124,7 +124,7 @@ JSON 采用保序映射，1 空格缩进、中文原样、无尾换行；Windows
 ### 周期口径
 
 跨天以 `globalconfig.DailyChangeHour = 5` 为准，即 **UTC+8 05:00**；跨周为周一 05:00。
-该判断在 `Domain/GameClock.cs` 独立实现，**不复用** `DailySignService` 的 **06:00** 签到口径（`S1` 测试同时断言两者）。
+任务和每日累计签到都使用 `Domain/GameClock.cs` 的 **UTC+8 05:00** 游戏日。签到把时间写为当日 05:00，和客户端的今日签到判定一致。
 
 跨日/跨周时，上一周期「已达标未领」的常规奖励会经 `MailStore.AddSystemMail`
 以 `MailID 3000001`（日）/ `3000002`（周）补发，随后清零该周期的任务状态、计数、
@@ -172,7 +172,7 @@ JSON 采用保序映射，1 空格缩进、中文原样、无尾换行；Windows
 |---|---|
 | `Domain/TaskData.cs` | 机器生成的配置表（544 任务 / 274 计数 / 3491 奖励行 / 350 战令奖励 …） |
 | `Domain/TaskCfg.cs` | 解析上述表 + 事件与判定常量 + 索引 |
-| `Domain/GameClock.cs` | `05:00 UTC+8` 换日 / 周一换周（独立于签到的 06:00） |
+| `Domain/GameClock.cs` | 任务和签到的 `05:00 UTC+8` 换日，以及周一换周 |
 | `Domain/TaskState.cs` | 惰性存档字段读写（`taskDay`/`taskStatus`/`taskCounts`/`medalPos` …） |
 | `Domain/TaskTracker.cs` | 玩法事件 → 计数 id 的路由 |
 | `Domain/TaskEvaluator.cs` | `CheckType` 0..24 的达标判定 |
@@ -263,9 +263,7 @@ Python 使用真实时钟；仅 C# 通过 IRequestClock 按观察到的每次抽
   现在只要存档已启用任务系统，登录时就用真实 `taskStatus`/`taskCounts` 重建整帧，
   各业务（互动、结算、扫荡、抽卡、改名、养成、邮件）也会推 `isAll=0` 的增量帧。
   oracle 存档（无任务键）仍原样回放，字节等价不变。
-  仍需注意：`capture/level_ids.txt` 的 173 个 id 与此**逐项相等**，它们其实是任务 id 而非关卡 id；
-  `--unlock` 与 `Mid18(full=true)` 仍会把它当关卡使用，向 `levels` 与 `mid=18` 混入不存在的关卡。
-  默认启动参数不含 `--unlock`，日常不受影响。
+  `capture/level_ids.txt` 的 173 个 ID 来自任务帧。正常模式下，`--unlock` 和全量 `mid=18` 使用 `StageData` 的关卡表，外加显式指定的扩展关卡。加载存档时会移除历史清单中确认属于任务的关卡条目。`--tutorial-reward 0` 保留历史回放行为。
   证据：`evidence/guide-audit/official-tutorial-capture-20261112.md`。
 - `logic[11]` 是**官服真实存在的第二槽位**（`2026-11-12` 实测校正）。此前的「实现副产物」结论错误：
   官服登录全量帧 `mid=15`（isAll=1）确实不含 id=11，但教程期间用**增量帧**下发

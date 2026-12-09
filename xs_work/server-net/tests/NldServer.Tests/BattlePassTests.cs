@@ -553,7 +553,7 @@ internal static class BattlePassTests
                 $"sweep P gain must advance EV=1 (404103) by >=300, {countBefore} -> {countAfterSweep}");
 
             // 普通关未通关 100102：通过 mid=20 结算也必须推进 EV=1 (404103)。
-            var exitFrames = Run(runtime, (20, Wire.Cat(
+            var exitFrames = Run(runtime, (19, Wire.Vi(1, 100102)), (20, Wire.Cat(
                 Wire.Vi(1, 1),
                 Wire.Ld(2, Wire.Pack([1UL, 1UL, 1UL])),
                 Wire.Vi(3, 10),

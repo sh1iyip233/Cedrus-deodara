@@ -425,6 +425,35 @@ public sealed class SessionHandler(ServerRuntime runtime)
                         break;
                     }
                     case 151 when o.Save!=0:
+                        if(o.TutorialReward!=0)
+                        {
+                            var pfRc=Consts.OP_OK;
+                            if(body.Length>0)
+                            {
+                                try { ctx.Battle.OnPostFightData(Messages.ParsePostFightData(body),out pfRc); }
+                                catch(FormatException) { pfRc=Consts.OP_LEVEL_UNITS_DATA_ERROR; }
+                            }
+                            var battle=ctx.Battle;
+                            // The client also sends identical snapshots while the tutorial is paused for input.
+                            if(pfRc==Consts.OP_OK&&body.Length>0&&battle.ActiveLevelId>0&&!battle.IsTraining&&battle.SawSuccessTask)
+                            {
+                                battleStuck=battleLast is not null&&body.AsSpan().SequenceEqual(battleLast)?battleStuck+1:0;
+                                battleLast=body;
+                                if(battleStuck==battleLimit)
+                                {
+                                    var level=battle.ActiveLevelId;
+                                    var firstClear=!TaskEvaluator.IsLevelPassed(ctx.State.Snapshot(),level);
+                                    log.Write($"  [battle] active level {level} frozen x{battleStuck} -> auto-settling");
+                                    await runtime.Settler.SettleAsync(writer,level,true,1,[1,0,0],runtime.Clock.UnixSeconds,
+                                        rewardOnce:!firstClear,activeUnits:battle.ActiveUnitIds,enterEventRecorded:battle.EnterEventRecorded,ctx:ctx);
+                                    battleStuck=0; battleLast=null; battle.Clear();
+                                    break;
+                                }
+                            }
+                            else { battleStuck=0; battleLast=null; }
+                            await writer.SendAsync(10,Messages.BuildMid10(151,pfRc));
+                            break;
+                        }
                         if(battleLast is null||!body.AsSpan().SequenceEqual(battleLast)) { battleLast=body; battleStuck=0; } else battleStuck++;
                         if(battleStuck==battleLimit)
                         {
@@ -435,24 +464,6 @@ public sealed class SessionHandler(ServerRuntime runtime)
                             log.Write($"  [battle] state frozen x{battleStuck} -> auto-settling level {level} (firstClear={PyFormat.Bool(firstClear)})");
                             if(level!=0) await runtime.Settler.SettleAsync(writer,level,true,1,[1,0,0],runtime.Clock.UnixSeconds,rewardOnce:!firstClear,enterEventRecorded:ctx.Battle.ActiveLevelId==level&&ctx.Battle.EnterEventRecorded,ctx:ctx);
                             battleStuck=0; battleLast=null; ctx.Battle.Clear();
-                        }
-                        else if(o.TutorialReward!=0&&body.Length>0)
-                        {
-                            var pfRc=Consts.OP_OK;
-                            try
-                            {
-                                var fightData=Messages.ParsePostFightData(body);
-                                if(!ctx.Battle.OnPostFightData(fightData,out pfRc))
-                                    log.Write($"  [battle] PostFightData rejected level={ctx.Battle.ActiveLevelId} units={fightData.Units.Length} inputs={fightData.Inputs.Length} rc={pfRc}");
-                                else
-                                    log.Write($"  [battle] PostFightData ok level={ctx.Battle.ActiveLevelId} units={fightData.Units.Length} inputs={fightData.Inputs.Length} frames={ctx.Battle.PostFightFrames}");
-                            }
-                            catch(FormatException ex)
-                            {
-                                pfRc=Consts.OP_LEVEL_UNITS_DATA_ERROR;
-                                log.Write($"  [battle] PostFightData parse error {ex.Message} -> rc={pfRc}");
-                            }
-                            await writer.SendAsync(10,Messages.BuildMid10(151,pfRc));
                         }
                         else await writer.SendAsync(10,Wire.Vi(1,151));
                         break;
@@ -526,7 +537,7 @@ public sealed class SessionHandler(ServerRuntime runtime)
                             Teams.TeamInfo? enterTeam=null;
                             if(o.Save!=0&&o.TutorialReward!=0&&node!=0)
                             {
-                                if(!StageService.ValidateEnter(data,node,runtime.Clock.UtcNow,runtime.Clock.UnixSeconds,out var gateErr,out periodChanged))
+                                if(!StageService.ValidateEnter(data,node,runtime.Clock.UtcNow,runtime.Clock.UnixSeconds,out var gateErr,out periodChanged,ctx.Activities))
                                 {
                                     if(settled.Changed||periodChanged) ctx.State.SaveUnderLock();
                                     return (gateErr,have,sync,(Teams.TeamInfo?)null,(byte[]?)null,false);
@@ -606,10 +617,9 @@ public sealed class SessionHandler(ServerRuntime runtime)
                             ?" killByJob={"+string.Join(",",exitReq.KillCountByJob.OrderBy(kv=>kv.Key).Select(kv=>$"{kv.Key}:{kv.Value}"))+"}"
                             :"";
                         log.Write($"  [exit] ExitLevel ok={PyFormat.Bool(ok)} level={levelId} kill={kill}{jobKillNote} stars={stars.Count(x=>x!=0)}/{(stars.Length!=0?stars.Length:3)} guid={guid}");
-                        if(o.Save!=0&&o.TutorialReward!=0&&levelId!=0&&!ctx.Battle.ValidateExit(levelId,ok,stars,out var exitErr))
+                        if(o.Save!=0&&o.TutorialReward!=0&&!ctx.Battle.ValidateExit(levelId,isTraining:false,ok,stars,out var exitErr))
                         {
                             log.Write($"  [exit] rejected level={levelId}: rc={exitErr} (failTask={PyFormat.Bool(ctx.Battle.SawFailTask)} succTask={PyFormat.Bool(ctx.Battle.SawSuccessTask)})");
-                            ctx.Battle.Clear(); battleStuck=0; battleLast=null;
                             await runtime.Settler.SendExitRejectAsync(writer,levelId,guid,body,exitErr,ctx);
                             break;
                         }
@@ -871,7 +881,7 @@ public sealed class SessionHandler(ServerRuntime runtime)
                         {
                             if(o.Save!=0&&lid!=0)
                             {
-                                var okGate=StageService.ValidateSweepGate(ctx.State.Data,lid,sweepCount,runtime.Clock.UtcNow,out var gateRc,out var periodChanged);
+                                var okGate=StageService.ValidateSweepGate(ctx.State.Data,lid,sweepCount,runtime.Clock.UtcNow,out var gateRc,out var periodChanged,ctx.Activities);
                                 if(periodChanged) ctx.State.SaveUnderLock();
                                 return okGate?Consts.OP_OK:gateRc;
                             }
@@ -1183,7 +1193,15 @@ public sealed class SessionHandler(ServerRuntime runtime)
                     {
                         var (trainingOk, trainingStars, trainingGuid) = Messages.ParseExitTrainingLevel(body);
                         log.Write($"  [training] exit ok={PyFormat.Bool(trainingOk)} stars={PyFormat.List(trainingStars)} guid={trainingGuid}");
-                        await runtime.Settler.SettleTrainingAsync(writer, trainingOk, trainingStars, trainingGuid, body, ctx);
+                        var guidParts=trainingGuid.Split('_');
+                        var trainingLevel=guidParts.Length>=2&&long.TryParse(guidParts[1],out var parsedId)?parsedId:0L;
+                        if(o.TutorialReward!=0&&trainingLevel==0) trainingLevel=ctx.Battle.ActiveLevelId;
+                        if(o.Save!=0&&o.TutorialReward!=0&&!ctx.Battle.ValidateExit(trainingLevel,isTraining:true,trainingOk,trainingStars,out var exitErr))
+                        {
+                            await writer.SendAsync(10,Messages.BuildMid10(160,exitErr));
+                            break;
+                        }
+                        await runtime.Settler.SettleTrainingAsync(writer, trainingOk, trainingStars, trainingLevel, ctx);
                         ctx.Battle.Clear(); battleStuck=0; battleLast=null;
                         break;
                     }

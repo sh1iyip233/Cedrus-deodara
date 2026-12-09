@@ -48,7 +48,8 @@ internal static class ActivitySystemTests
             ("A7 GachaDiscount (10005/320001) mid=22 isDiscount charge & 23015..23017 rejection codes", GachaDiscountAndErrors),
             ("A8 ActivityUnlocks LevelPass(800101) gate on 810101 Story2D & group/flare windows", ActivityUnlocksAndStory2D),
             ("A9 Mg_ActivityRank (mid=193 -> mid=194) seeds, child+overview score accumulation & sorting", ActivityRankProtocolAndScores),
-            ("A10 Activity defaults, --save 0 statelessness & G3 oracle isolation", DefaultsAndOracleIsolation)
+            ("A10 Activity defaults, --save 0 statelessness & G3 oracle isolation", DefaultsAndOracleIsolation),
+            ("A11 Hot-reloaded activity allow-list controls login, rewards and level entry", ActivityAllowListAfterReload)
         ];
     }
 
@@ -517,6 +518,40 @@ internal static class ActivitySystemTests
             Require(enter8101.Where(f => f.Mid == 10).All(f => (ParseOpResult(f.Body).Result ?? 0) == 0),
                 "810101 must open and settle cleanly after 800101 passed");
             Require(ItemLedger.Count(rt.State.Snapshot(), 2) > dBefore, "800101+810101 must grant first-clear diamonds");
+        }
+        finally { Cleanup(dir); }
+    }
+
+    private static void ActivityAllowListAfterReload()
+    {
+        var now = DateTimeOffset.Parse("2026-11-15T12:00:00+08:00");
+        var state = SeededState(now);
+        state.Map("levels")["610101"] = new List<object?> { 1L, new List<object?> { 1L, 1L, 1L }, new List<object?> { 1L }, 0L, 0L, 0L };
+        var dir = CreateArea("a11", state);
+        try
+        {
+            var rt = CreateRuntime(BuildOptions(dir), new MutableClock(now));
+            RunSession(rt);
+            Require(ActivityState.GetWindow(rt.State.Snapshot(), 10001) is not null, "test must have a previously open activity");
+
+            File.WriteAllText(Path.Combine(dir, "activities.json"), """{"enabledIds": []}""");
+            rt.HotUpdate.ReloadIfChangedAsync().GetAwaiter().GetResult();
+            var (login, denied) = RunSession(rt, (142, Wire.Vi(1, 10001)), (19, Wire.Vi(1, 800101)),
+                (19, Wire.Vi(1, 340012)), (63, Wire.Cat(Wire.Vi(1, 610101), Wire.Vi(3, 1))));
+            var activities = Wire.Walk(login.Single(f => f.Mid == 147).Body)
+                .Where(f => f.Number == 2 && f.Type == 2)
+                .Select(f => Messages.Number(Messages.ParsePairs(f.Bytes), 1)).ToArray();
+            Require(activities.SequenceEqual([40004UL]), "Removing activities must omit both replay and stale-save entries");
+            Require(denied.Where(f => f.Mid == 10).Select(f => ParseOpResult(f.Body).Result)
+                .SequenceEqual(new ulong?[] { Consts.OP_ACTIVITY_NOT_RUNNING, Consts.OP_LEVEL_NOT_OPEN,
+                    Consts.OP_LEVEL_NOT_OPEN, Consts.OP_LEVEL_NOT_OPEN }),
+                "Removed activity rewards, story levels, trials and flare sweeps must reject requests");
+
+            File.WriteAllText(Path.Combine(dir, "activities.json"), """{"enabledIds": [60001]}""");
+            rt.HotUpdate.ReloadIfChangedAsync().GetAwaiter().GetResult();
+            var (_, reopened) = RunSession(rt, (19, Wire.Vi(1, 800101)));
+            Require(reopened.Any(f => f.Mid == 10 && ParseOpResult(f.Body).MsgId == 19 && (ParseOpResult(f.Body).Result ?? 0) == 0),
+                "Adding the event back to the configuration must reopen its stage");
         }
         finally { Cleanup(dir); }
     }

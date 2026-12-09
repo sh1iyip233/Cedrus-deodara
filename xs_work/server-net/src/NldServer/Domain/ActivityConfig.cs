@@ -91,8 +91,7 @@ public sealed class ActivityConfig
 
         if (root is null) return CreateDefault(path);
 
-        var enabled = ParseLongList(root.Get("enabledIds"));
-        if (enabled.Length == 0) enabled = DefaultEnabledIds.ToArray();
+        var enabled = root.Get("enabledIds") is List<object?> ids ? ParseLongList(ids) : DefaultEnabledIds;
 
         var disabled = ParseLongList(root.Get("disabledIds")).ToFrozenSet();
 
@@ -188,6 +187,10 @@ public sealed class ActivityConfig
             list.Add(battlePassSeason);
         return list;
     }
+
+    public bool IsEnabled(long activityId, long battlePassSeason) => activityId > 0
+        && !DisabledIds.Contains(activityId)
+        && (activityId == battlePassSeason || EnabledIds.Contains(activityId));
 
     private static long[] ParseLongList(object? raw) =>
         raw is List<object?> list ? list.Select(J.Int).ToArray() : [];
